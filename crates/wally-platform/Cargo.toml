@@ -10,7 +10,7 @@ description = "Cross-platform OS traits and Windows COM wallpaper backend for Wa
 
 [dependencies]
 thiserror.workspace = true
-wally-core = { version = "0.1.0", path = "../wally-core" }
+wally-core = { version = "0.1.1", path = "../wally-core" }
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

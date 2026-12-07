@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.1.1] - 2026-12-07
+
+### Fixed
+- Explicitly pass `image::ImageFormat::Jpeg` when saving resized preview/thumbnail `.jpg.tmp` staging files so `image` does not fail guessing the format from `.tmp`.
+- Added regression unit test for `write_resized_jpeg` staging writes.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

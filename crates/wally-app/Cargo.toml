@@ -22,5 +22,5 @@ serde_json.workspace = true
 thiserror.workspace = true
 tray-icon.workspace = true
 ureq.workspace = true
-wally-core = { version = "0.1.0", path = "../wally-core" }
-wally-platform = { version = "0.1.0", path = "../wally-platform" }
+wally-core = { version = "0.1.1", path = "../wally-core" }
+wally-platform = { version = "0.1.1", path = "../wally-platform" }

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use image::imageops::FilterType;
+use image::{ImageFormat, imageops::FilterType};
 use thiserror::Error;
 use ureq::{
     Agent,
@@ -333,7 +333,9 @@ fn write_resized_jpeg(
     };
 
     let tmp = dest.with_extension("jpg.tmp");
-    resized.to_rgb8().save(&tmp)?;
+    resized
+        .to_rgb8()
+        .save_with_format(&tmp, ImageFormat::Jpeg)?;
     fs::rename(tmp, dest)?;
     Ok(())
 }
@@ -360,5 +362,25 @@ mod tests {
             sanitize_filename("20261207/en:US?a=1"),
             "20261207_en_US_a_1"
         );
+    }
+
+    #[test]
+    fn writes_resized_jpeg_even_with_tmp_staging_extension() {
+        let dir = std::env::temp_dir().join(format!("wally-thumb-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let dest = dir.join("thumb.jpg");
+
+        let img = image::DynamicImage::new_rgb8(640, 360);
+        write_resized_jpeg(&img, 320, &dest).expect("write_resized_jpeg should succeed");
+        assert!(dest.exists());
+
+        let reloaded = image::ImageReader::open(&dest)
+            .expect("open output jpeg")
+            .decode()
+            .expect("decode output jpeg");
+        assert_eq!(reloaded.width(), 320);
+        assert_eq!(reloaded.height(), 180);
+
+        let _ = fs::remove_dir_all(dir);
     }
 }
