@@ -5,11 +5,12 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+publish = false
 description = "Cross-platform OS traits and Windows COM wallpaper backend for Wally."
 
 [dependencies]
 thiserror.workspace = true
-wally-core = { path = "../wally-core" }
+wally-core = { version = "0.1.0", path = "../wally-core" }
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

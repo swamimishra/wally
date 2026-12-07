@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+publish = false
 description = "OS-independent domain models, photo source traits, and cache management for Wally."
 
 [dependencies]

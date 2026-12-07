@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+publish = false
 description = "Lightweight daily wallpaper app and updater built with Rust and iced."
 
 [[bin]]
@@ -21,5 +22,5 @@ serde_json.workspace = true
 thiserror.workspace = true
 tray-icon.workspace = true
 ureq.workspace = true
-wally-core = { path = "../wally-core" }
-wally-platform = { path = "../wally-platform" }
+wally-core = { version = "0.1.0", path = "../wally-core" }
+wally-platform = { version = "0.1.0", path = "../wally-platform" }
