@@ -1,10 +1,14 @@
-//! Local cache manifest state, pin protections, and retention pruning logic.
+//! Local cache manifest state, pin protections, debounce/backoff, and retention pruning.
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{PhotoEntry, PinState};
+
+const MIN_RECHECK_SECS: u64 = 15 * 60;
+const SAME_DAY_FRESH_SECS: u64 = 6 * 60 * 60;
+const MAX_BACKOFF_SECS: u64 = 6 * 60 * 60;
 
 /// A cached photo record including relative paths inside `%LOCALAPPDATA%\wally`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +33,14 @@ pub struct CacheManifest {
     pub pinned_id: Option<String>,
     /// Pin mode determining whether `--update` overwrites the desktop wallpaper.
     pub pin_state: PinState,
+    /// Unix timestamp (seconds) of the last network update attempt.
+    pub last_attempt_epoch_secs: Option<u64>,
+    /// Unix timestamp (seconds) of the last successful network update.
+    pub last_success_epoch_secs: Option<u64>,
+    /// ISO date (`YYYY-MM-DD`) of the last successful update check.
+    pub last_success_date: Option<String>,
+    /// Consecutive failed update attempts used for exponential backoff.
+    pub consecutive_failures: u32,
     /// Cached daily photo records ordered newest-first.
     pub items: Vec<CachedPhoto>,
 }
@@ -66,6 +78,55 @@ impl CacheManifest {
     #[must_use]
     pub fn should_auto_apply(&self) -> bool {
         self.pin_state == PinState::Auto
+    }
+
+    /// Returns a human-readable skip reason when an automatic `--update` should debounce.
+    #[must_use]
+    pub fn should_skip_update(
+        &self,
+        now_epoch_secs: u64,
+        today_iso: &str,
+        force: bool,
+    ) -> Option<&'static str> {
+        if force || self.items.is_empty() {
+            return None;
+        }
+
+        if self.last_success_date.as_deref() == Some(today_iso)
+            && let Some(last_ok) = self.last_success_epoch_secs
+            && now_epoch_secs.saturating_sub(last_ok) < SAME_DAY_FRESH_SECS
+        {
+            return Some("already checked recently today");
+        }
+
+        if let Some(last_attempt) = self.last_attempt_epoch_secs {
+            let elapsed = now_epoch_secs.saturating_sub(last_attempt);
+            if self.consecutive_failures > 0 {
+                let shift = (self.consecutive_failures - 1).min(5);
+                let backoff = (MIN_RECHECK_SECS << shift).min(MAX_BACKOFF_SECS);
+                if elapsed < backoff {
+                    return Some("backing off after recent network failure");
+                }
+            } else if elapsed < MIN_RECHECK_SECS {
+                return Some("checked within the last 15 minutes");
+            }
+        }
+
+        None
+    }
+
+    /// Records a failed background update attempt and increments exponential backoff.
+    pub fn record_attempt_failure(&mut self, now_epoch_secs: u64) {
+        self.last_attempt_epoch_secs = Some(now_epoch_secs);
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+    }
+
+    /// Records a successful background update and resets failure backoff.
+    pub fn record_attempt_success(&mut self, now_epoch_secs: u64, today_iso: &str) {
+        self.last_attempt_epoch_secs = Some(now_epoch_secs);
+        self.last_success_epoch_secs = Some(now_epoch_secs);
+        self.last_success_date = Some(today_iso.to_owned());
+        self.consecutive_failures = 0;
     }
 
     /// Returns the currently active photo record, if present in the cache.
@@ -155,6 +216,7 @@ mod tests {
             pinned_id: Some(String::from("day-2")),
             pin_state: PinState::Pinned,
             items: Vec::new(),
+            ..CacheManifest::default()
         };
         manifest.upsert(sample_cached("day-1", "2026-12-01"));
         manifest.upsert(sample_cached("day-2", "2026-12-02"));
@@ -178,5 +240,46 @@ mod tests {
         let remaining: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
         assert_eq!(remaining, vec!["day-5", "day-4", "day-2", "day-1"]);
         assert!(!manifest.should_auto_apply());
+    }
+
+    #[test]
+    fn debounce_and_exponential_backoff_work_as_expected() {
+        let mut manifest = CacheManifest::default();
+        // Empty cache never skips.
+        assert_eq!(
+            manifest.should_skip_update(1_000, "2026-12-07", false),
+            None
+        );
+
+        manifest.upsert(sample_cached("day-1", "2026-12-07"));
+        manifest.record_attempt_success(10_000, "2026-12-07");
+
+        // Same day within 6 hours skips unless forced.
+        assert!(
+            manifest
+                .should_skip_update(10_000 + 3_600, "2026-12-07", false)
+                .is_some()
+        );
+        assert_eq!(
+            manifest.should_skip_update(10_000 + 3_600, "2026-12-07", true),
+            None
+        );
+
+        // Next day triggers again; failure sets 15m -> 30m backoff.
+        assert_eq!(
+            manifest.should_skip_update(10_000 + 90_000, "2026-12-08", false),
+            None
+        );
+        manifest.record_attempt_failure(100_000);
+        manifest.record_attempt_failure(101_000); // 2 failures -> 30 min backoff
+        assert!(
+            manifest
+                .should_skip_update(101_000 + 1_200, "2026-12-08", false)
+                .is_some()
+        );
+        assert_eq!(
+            manifest.should_skip_update(101_000 + 1_900, "2026-12-08", false),
+            None
+        );
     }
 }

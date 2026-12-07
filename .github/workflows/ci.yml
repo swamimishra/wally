@@ -6,20 +6,23 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   lint-and-test-core:
-    name: Format, Clippy & Portable Core Tests (${{ matrix.os }})
+    name: Format, Clippy & Portable Core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -33,12 +36,21 @@ jobs:
       - name: Test core & platform
         run: cargo test -p wally-core -p wally-platform
 
+  supply-chain:
+    name: Advisories & License Audit (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: check
+
   windows-app-and-budget:
-    name: Windows App Build, Clippy, Tests & Size Budget
+    name: Windows App Build, Smoke Test & Size Budget
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -49,7 +61,7 @@ jobs:
       - name: Test full workspace
         run: cargo test --workspace
 
-      - name: Build release binary and verify < 10 MB budget
+      - name: Build release binary, verify < 10 MB budget, and smoke test CLI
         shell: pwsh
         run: |
           cargo build --release -p wally-app
@@ -60,3 +72,22 @@ jobs:
             Write-Error "Binary size budget exceeded: $mb MB > 10 MB"
             exit 1
           }
+
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & $exe.FullName --update --dry-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Copy-Item $exe.FullName "dist/wally.exe"
+          Copy-Item "LICENSE" "dist/LICENSE"
+          Copy-Item "README.md" "dist/README.md"
+          Compress-Archive -Path "dist/*" -DestinationPath "dist/wally-windows-x86_64.zip" -Force
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: wally-windows-x86_64
+          path: dist/wally-windows-x86_64.zip
+          if-no-files-found: error

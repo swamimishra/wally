@@ -14,11 +14,11 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 
 **Wally** is built in pure Rust around a single rule: **do one job cleanly and get out of the way.**
 
-- **0 MB idle by default:** `wally.exe --update` runs from Task Scheduler, applies today's wallpaper across all monitors, prunes old cache files, and exits. Closing the app window terminates the process completely.
-- **Optional background tray mode:** Prefer a quick tray menu? Toggle **"Keep running in system tray"** in Settings (`opt-in`).
-- **Pure Rust UI (`iced`):** No Electron, no WebView2, no HTML/CSS—direct GPU rendering (`wgpu`) with `tiny-skia` software fallback.
-- **Cross-platform architecture:** Windows first (`IDesktopWallpaper`), with OS traits designed cleanly for macOS and Linux next.
-- **Pluggable photo sources:** Starting with **Bing Daily Feed** for personal/dev dogfooding (`v0.1`), followed by **Wikimedia Commons Picture of the Day** (`v0.4`) as the open-licensed public release default.
+- **0 MB idle by default:** `wally.exe --update` runs via Windows Task Scheduler (zero UAC), applies today's wallpaper across all monitors (and optionally lock screen), prunes old cache files, and exits. Closing the app window terminates the process completely.
+- **Opt-in system tray mode:** Toggle **"Keep running in system tray when closing window"** in Settings to hide to the Windows notification area (`tray-icon`) with *Open*, *Update Today's Photo*, *Next Cached Photo*, and *Quit*.
+- **Pure Rust UI (`iced`):** No Electron, no WebView2, no HTML/CSS—direct GPU rendering (`wgpu`) with `tiny-skia` software fallback and a bounded image handle cache.
+- **Zero-UAC Windows Task Scheduler:** Registers per-user `LogonTrigger` + daily `CalendarTrigger` with `StartWhenAvailable` and `LeastPrivilege` from Settings or via `--install-task` / `--uninstall-task`.
+- **Pluggable photo sources:** Starting with **Bing Daily Feed** (`v0.1`–`v0.3`), followed by **Wikimedia Commons Picture of the Day** (`v0.4`) as the open-licensed public release default.
 
 ---
 
@@ -26,57 +26,52 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 
 | Metric | Target | Strategy |
 | :--- | :--- | :--- |
-| **Release binary** | `< 10 MB` | Single `.exe`, `opt-level = "s"`, LTO, stripped symbols, native TLS |
+| **Release binary** | `< 10 MB` | Single `.exe`, `opt-level = "s"`, LTO, stripped symbols, OS `native-tls` |
 | **Idle RAM (default mode)** | `0 MB` | Scheduled `--update` exits; window close terminates process |
-| **Open-window RAM** | `< 60 MB` | Pre-generated thumbnails + bounded texture cache in `iced` |
-| **Window open time** | `< 300 ms` | Strictly offline-first startup from local `metadata.json` |
-| **Background `--update`** | `< 200 ms` local overhead | Named mutex + atomic file swaps + conditional downloads |
+| **Open-window RAM** | `< 60 MB` | Pre-generated thumbnails + `BoundedHandleCache` in `iced` |
+| **Window open time** | `< 300 ms` | Offline-first startup from local `metadata.json` |
+| **Background `--update`** | `< 200 ms` local overhead | Named mutex + debounce/exponential backoff + atomic writes |
 | **Disk cache** | ~30 days (configurable) | Rolling pruning that always protects active & pinned photos |
 
-*(Release CI checks binary size on every build.)*
+*(Every push & PR verifies the `< 10 MB` release binary budget in GitHub Actions.)*
 
 ---
 
-## Workspace Architecture
+## Workspace & Engineering Architecture
 
 ```text
 crates/
-├── wally-core      # OS-independent domain models, PhotoSource trait, Bing parser, cache/pin rules
-├── wally-platform  # Cross-platform OS traits (WallpaperSetter, SingleInstanceGuard) + Windows COM impl
-└── wally-app       # Single binary entrypoint: `--update` headless CLI + `iced` UI
+├── wally-core      # OS-independent domain models, PhotoSource trait, Bing parser, debounce/backoff, pruning
+├── wally-platform  # Cross-platform OS traits (WallpaperBackend, LockScreenSetter, TaskScheduler, Mutex)
+└── wally-app       # Single binary entrypoint: CLI (`--update`, `--install-task`) + `iced` UI + opt-in `tray-icon`
 ```
 
-See [docs/DESIGN.md](docs/DESIGN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full details.
+- **Modern CI/CD Pipeline:** Cross-OS `fmt`, `clippy -D warnings`, and `test` matrix (`windows-latest`, `ubuntu-latest`, `macos-latest`), `cargo-deny` license/RustSec supply-chain checks (`deny.toml`), Windows release binary size gate + CLI smoke tests + artifact uploads, Dependabot, and tag-driven GitHub Releases (`.github/workflows/release.yml`).
+- **Agentic Engineering Ready:** See [AGENTS.md](AGENTS.md), [docs/DESIGN.md](docs/DESIGN.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
-## Roadmap
-
-- **v0.1 — Core & Headless Updater (In Progress):** `wally-core`, `PhotoSource` trait, Bing Daily Feed parser/client, Windows `IDesktopWallpaper` COM setter, `--update` CLI, atomic cache & pruning.
-- **v0.2 — `iced` Gallery UI:** Offline-first preview window, 30-day horizontal thumbnail strip, Pin ("Keep this one"), Fit mode & retention settings.
-- **v0.3 — Optional Tray & Task Scheduler:** User-selectable system tray toggle (`tray-icon`) and zero-UAC per-user Windows Task Scheduler registration.
-- **v0.4 — Wikimedia Commons POTD & Public Release:** Key-free open-licensed default source with full TASL attribution, NASA APOD option, signed release builds.
-- **v0.5 — Linux & macOS:** Native Wayland/X11 and macOS wallpaper & scheduler backends.
-
----
-
-## Development
+## Usage & Development
 
 ```powershell
-# Format, lint, and run all unit tests
+# Quality checks (run before every commit)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build --release -p wally-app
 
-# Run the GUI shell or headless update
-cargo run -p wally-app
-cargo run -p wally-app -- --update --dry-run
+# CLI modes
+cargo run -p wally-app                         # Open desktop UI
+cargo run -p wally-app -- --update --dry-run   # Fetch metadata without touching wallpaper
+cargo run -p wally-app -- --update --force     # Force refresh and apply
+cargo run -p wally-app -- --install-task       # Register zero-UAC daily task
+cargo run -p wally-app -- --uninstall-task     # Remove scheduled task
 ```
 
 ---
 
 ## Built in Public & Credits
 
-Wally is being built openly on GitHub by [Swami Mishra](https://github.com/swamimishra) with architecture, engineering, and code collaboration from **Gemini / Antigravity**.
+Wally is built openly on GitHub by [Swami Mishra](https://github.com/swamimishra) with architecture, engineering, and code collaboration from **Gemini / Antigravity**.
 
 Licensed under the [MIT License](LICENSE).

@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+- **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
+- **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
+
+## [0.1.0] - 2026-12-07
+
 ### Added
-- Initial Cargo workspace (`wally-core`, `wally-platform`, `wally-app`) under MIT license.
-- Core domain models, `PhotoSource` trait, Bing Daily Feed parser, atomic cache manifest & active/pinned-safe pruning logic.
-- Windows `IDesktopWallpaper` COM backend and named single-instance mutex behind cross-platform `wally-platform` traits.
-- CLI `--update` stub and initial `iced` 0.14 UI shell with opt-in tray preference toggle.
-- GitHub Actions CI (`fmt`, `clippy`, `test`, Windows release size check) and project documentation.
+- **Workspace & Core (`wally-core`):** `PhotoSource` trait, Bing `HPImageArchive.aspx` URL builder & JSON parser (`_UHD.jpg` vs `1920x1080`), atomic `CacheManifest` pruning protecting active & pinned entries, and update debounce + exponential backoff (`should_skip_update`).
+- **Windows Platform (`wally-platform`):** `IDesktopWallpaper` COM wallpaper setter across monitors, WinRT `LockScreen::SetImageFileAsync` (64-bit), named single-instance mutex (`Local\wally-update`), and zero-UAC per-user Task Scheduler XML registration (`--install-task` / `--uninstall-task`).
+- **Desktop App (`wally-app`):** Single binary `wally.exe` supporting headless `--update` (`0 MB` idle mode), `--force`, `--dry-run`, `--minimized`, offline-first `iced 0.14` gallery with 30-day thumbnail strip & `BoundedHandleCache`, full Settings & About panels, and opt-in live `tray-icon` mode.
+- **Modern CI/CD & Agentic Engineering:** Multi-OS GitHub Actions CI (`fmt`, `clippy -D warnings`, `test`, `< 10 MB` release size gate, CLI smoke test, build artifact), `cargo-deny` (`deny.toml`), automated tagged GitHub Releases (`release.yml`), Dependabot, `SECURITY.md`, `CODEOWNERS`, and `AGENTS.md`.

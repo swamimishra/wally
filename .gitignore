@@ -1,4 +1,6 @@
 /target/
+/dist/
+/release-assets/
 **/*.rs.bk
 *.pdb
 *.exe

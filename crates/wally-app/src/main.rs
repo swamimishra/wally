@@ -1,8 +1,9 @@
-//! Wally single-binary entrypoint: headless `--update` runner or `iced` UI.
+//! Wally single-binary entrypoint: headless `--update`, scheduler CLI, or `iced` UI.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod storage;
+mod tray;
 mod ui;
 mod updater;
 
@@ -17,16 +18,39 @@ struct Cli {
     #[arg(long)]
     update: bool,
 
+    /// Force network refresh even if checked recently today.
+    #[arg(long)]
+    force: bool,
+
     /// Fetch and print photo metadata without downloading files or modifying wallpaper.
     #[arg(long)]
     dry_run: bool,
+
+    /// Register the per-user background daily update task (no UAC required).
+    #[arg(long)]
+    install_task: bool,
+
+    /// Remove the per-user background daily update task.
+    #[arg(long)]
+    uninstall_task: bool,
+
+    /// Start hidden in the system tray when background tray mode is enabled.
+    #[arg(long)]
+    minimized: bool,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
+    if cli.install_task {
+        return handle_task_command(true);
+    }
+    if cli.uninstall_task {
+        return handle_task_command(false);
+    }
+
     if cli.update || cli.dry_run {
-        match updater::run_update(cli.dry_run) {
+        match updater::run_update(cli.dry_run, cli.force) {
             Ok(outcome) => {
                 if let Some(summary) = outcome {
                     println!("{summary}");
@@ -38,10 +62,23 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-    } else if let Err(err) = ui::run() {
+    } else if let Err(err) = ui::run(cli.minimized) {
         eprintln!("wally UI failed: {err}");
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn handle_task_command(install: bool) -> ExitCode {
+    match updater::sync_task_schedule(install) {
+        Ok(msg) => {
+            println!("{msg}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("wally schedule command failed: {err}");
+            ExitCode::FAILURE
+        }
     }
 }

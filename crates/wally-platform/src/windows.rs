@@ -1,6 +1,6 @@
-//! Windows COM (`IDesktopWallpaper`) and Win32 mutex implementations.
+//! Windows COM (`IDesktopWallpaper`), WinRT (`LockScreen`), Task Scheduler, and Win32 mutexes.
 
-use std::path::Path;
+use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
 
 use wally_core::FitMode;
 use windows::{
@@ -21,7 +21,15 @@ use windows::{
     core::HSTRING,
 };
 
-use crate::{PlatformError, SingleInstanceGuard, WallpaperBackend};
+#[cfg(target_pointer_width = "64")]
+use windows::{Storage::StorageFile, System::UserProfile::LockScreen};
+
+use crate::{
+    LockScreenSetter, PlatformError, SingleInstanceGuard, TaskScheduler, WallpaperBackend,
+};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const TASK_NAME: &str = r"\Wally\WallyDailyUpdate";
 
 /// Windows wallpaper adapter backed by `IDesktopWallpaper`.
 #[derive(Debug, Default)]
@@ -34,6 +42,14 @@ impl WindowsWallpaperBackend {
         Self
     }
 }
+
+/// Windows lock-screen adapter backed by WinRT `LockScreen::SetImageFileAsync`.
+#[derive(Debug, Default)]
+pub struct WindowsLockScreenSetter;
+
+/// Zero-UAC per-user Windows Task Scheduler adapter (`schtasks.exe`).
+#[derive(Debug, Default)]
+pub struct WindowsTaskScheduler;
 
 struct ComApartmentGuard {
     should_uninitialize: bool,
@@ -67,6 +83,17 @@ impl Drop for ComApartmentGuard {
     }
 }
 
+fn canonical_win32_path(image_path: &Path) -> Result<String, PlatformError> {
+    let abs = image_path
+        .canonicalize()
+        .map_err(|err| PlatformError::InvalidPath(err.to_string()))?;
+    let raw_str = abs
+        .to_str()
+        .ok_or_else(|| PlatformError::InvalidPath(String::from("path is not valid UTF-8")))?;
+    // Strip extended-length `\\?\` prefix so Win32/WinRT shell APIs accept the path cleanly.
+    Ok(raw_str.strip_prefix(r"\\?\").unwrap_or(raw_str).to_owned())
+}
+
 fn create_desktop_wallpaper() -> Result<(ComApartmentGuard, IDesktopWallpaper), PlatformError> {
     let com = ComApartmentGuard::initialize()?;
     // SAFETY: `DesktopWallpaper` is the registered shell coclass implementing `IDesktopWallpaper`.
@@ -89,14 +116,7 @@ const fn to_dw_position(fit_mode: FitMode) -> DESKTOP_WALLPAPER_POSITION {
 
 impl WallpaperBackend for WindowsWallpaperBackend {
     fn set_wallpaper(&self, image_path: &Path, fit_mode: FitMode) -> Result<(), PlatformError> {
-        let abs = image_path
-            .canonicalize()
-            .map_err(|err| PlatformError::InvalidPath(err.to_string()))?;
-        let raw_str = abs
-            .to_str()
-            .ok_or_else(|| PlatformError::InvalidPath(String::from("path is not valid UTF-8")))?;
-        // Strip extended-length `\\?\` prefix because `IDesktopWallpaper` prefers standard Win32 paths.
-        let clean_str = raw_str.strip_prefix(r"\\?\").unwrap_or(raw_str);
+        let clean_str = canonical_win32_path(image_path)?;
         let h_path = HSTRING::from(clean_str);
 
         let (_com, wallpaper) = create_desktop_wallpaper()?;
@@ -114,7 +134,7 @@ impl WallpaperBackend for WindowsWallpaperBackend {
 
     fn largest_monitor_dimensions(&self) -> Result<(u32, u32), PlatformError> {
         let (_com, wallpaper) = create_desktop_wallpaper()?;
-        // SAFETY: Valid COM interface pointer; returned `PWSTR` is freed by `windows` or local scope.
+        // SAFETY: Valid COM interface pointer.
         let count = unsafe { wallpaper.GetMonitorDevicePathCount() }.map_err(|err| {
             PlatformError::Api(format!("GetMonitorDevicePathCount failed: {err}"))
         })?;
@@ -141,6 +161,196 @@ impl WallpaperBackend for WindowsWallpaperBackend {
         }
 
         Ok(best)
+    }
+}
+
+impl LockScreenSetter for WindowsLockScreenSetter {
+    fn set_lock_screen(&self, image_path: &Path) -> Result<(), PlatformError> {
+        #[cfg(target_pointer_width = "64")]
+        {
+            let _com = ComApartmentGuard::initialize()?;
+            let clean_str = canonical_win32_path(image_path)?;
+            let h_path = HSTRING::from(clean_str);
+            let file_op = StorageFile::GetFileFromPathAsync(&h_path).map_err(|err| {
+                PlatformError::Api(format!("StorageFile::GetFileFromPathAsync failed: {err}"))
+            })?;
+            let storage_file = file_op.join().map_err(|err| {
+                PlatformError::Api(format!("StorageFile async join failed: {err}"))
+            })?;
+            let lock_op = LockScreen::SetImageFileAsync(&storage_file).map_err(|err| {
+                PlatformError::Api(format!("LockScreen::SetImageFileAsync failed: {err}"))
+            })?;
+            lock_op
+                .join()
+                .map_err(|err| PlatformError::Api(format!("LockScreen update failed: {err}")))?;
+            Ok(())
+        }
+        #[cfg(not(target_pointer_width = "64"))]
+        {
+            let _ = image_path;
+            Err(PlatformError::Unsupported(
+                "Windows LockScreen WinRT API requires a 64-bit process",
+            ))
+        }
+    }
+}
+
+/// Builds a least-privilege Task Scheduler XML definition for `wally.exe --update`.
+///
+/// Registers both a user-scoped `LogonTrigger` and daily `CalendarTrigger` with
+/// `StartWhenAvailable` so missed runs after sleep catch up automatically without UAC.
+#[must_use]
+pub fn build_windows_task_xml(exe_path: &Path, user_id: &str) -> String {
+    let raw = exe_path.to_string_lossy();
+    let clean = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let escaped_exe = escape_xml(clean);
+    let escaped_user = escape_xml(user_id);
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Wally automatic daily wallpaper update (0 MB idle mode)</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{escaped_user}</UserId>
+    </LogonTrigger>
+    <CalendarTrigger>
+      <StartBoundary>2026-01-01T09:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay>
+        <DaysInterval>1</DaysInterval>
+      </ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{escaped_user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>true</Hidden>
+    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>"{escaped_exe}"</Command>
+      <Arguments>--update</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+}
+
+fn current_windows_user_id() -> Result<String, PlatformError> {
+    let username = std::env::var("USERNAME").map_err(|_| {
+        PlatformError::Api(String::from("USERNAME environment variable is not set"))
+    })?;
+    let user_id = match std::env::var("USERDOMAIN") {
+        Ok(domain) if !domain.trim().is_empty() => format!("{domain}\\{username}"),
+        _ => username,
+    };
+    Ok(user_id)
+}
+
+fn escape_xml(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn encode_utf16_le_with_bom(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(2 + text.len() * 2);
+    bytes.extend_from_slice(&[0xFF, 0xFE]);
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+impl TaskScheduler for WindowsTaskScheduler {
+    fn sync_schedule(&self, enabled: bool, exe_path: &Path) -> Result<(), PlatformError> {
+        if !enabled {
+            let output = Command::new("schtasks.exe")
+                .args(["/Delete", "/TN", TASK_NAME, "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|err| PlatformError::Api(format!("failed to invoke schtasks: {err}")))?;
+            if output.status.success() {
+                return Ok(());
+            }
+            // Deleting an already-absent task is not an error.
+            let installed = self.is_installed().unwrap_or(false);
+            if !installed {
+                return Ok(());
+            }
+            return Err(PlatformError::Api(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+
+        let canonical = exe_path
+            .canonicalize()
+            .map_err(|err| PlatformError::InvalidPath(err.to_string()))?;
+        let user_id = current_windows_user_id()?;
+        let xml = build_windows_task_xml(&canonical, &user_id);
+        let tmp_xml = std::env::temp_dir().join(format!("wally-task-{}.xml", std::process::id()));
+        fs::write(&tmp_xml, encode_utf16_le_with_bom(&xml))
+            .map_err(|err| PlatformError::Api(format!("failed to write task XML: {err}")))?;
+
+        let output = Command::new("schtasks.exe")
+            .args([
+                "/Create",
+                "/TN",
+                TASK_NAME,
+                "/XML",
+                &tmp_xml.to_string_lossy(),
+                "/F",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let _ = fs::remove_file(&tmp_xml);
+
+        let output = output
+            .map_err(|err| PlatformError::Api(format!("failed to invoke schtasks: {err}")))?;
+        if !output.status.success() {
+            return Err(PlatformError::Api(format!(
+                "schtasks /Create failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(())
+    }
+
+    fn is_installed(&self) -> Result<bool, PlatformError> {
+        let output = Command::new("schtasks.exe")
+            .args(["/Query", "/TN", TASK_NAME])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|err| PlatformError::Api(format!("failed to query schtasks: {err}")))?;
+        Ok(output.status.success())
     }
 }
 
@@ -191,5 +401,17 @@ mod tests {
         drop(first);
         let third = acquire_named_mutex(&lock_name).expect("re-acquire after drop should succeed");
         assert!(third.is_some());
+    }
+
+    #[test]
+    fn task_xml_escapes_paths_and_uses_least_privilege() {
+        let path = Path::new(r"\\?\C:\Users\A & B\wally.exe");
+        let xml = build_windows_task_xml(path, r"DOM\A & B");
+        assert!(xml.contains(r#""C:\Users\A &amp; B\wally.exe""#));
+        assert!(xml.contains("<UserId>DOM\\A &amp; B</UserId>"));
+        assert!(xml.contains("<Arguments>--update</Arguments>"));
+        assert!(xml.contains("<RunLevel>LeastPrivilege</RunLevel>"));
+        assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
+        assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
     }
 }

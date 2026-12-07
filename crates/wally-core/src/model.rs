@@ -129,11 +129,20 @@ pub struct Settings {
     pub retention_days: usize,
     /// Whether to also update the lock screen when supported.
     pub set_lock_screen: bool,
-    /// Whether to run `--update` automatically at user logon.
+    /// Whether to run `--update` automatically at user logon and daily.
     pub start_at_logon: bool,
     /// Opt-in background mode: keep a system tray icon alive when closing the window.
     /// When `false` (default), closing the window exits completely for 0 MB idle RAM.
     pub background_tray_mode: bool,
+}
+
+impl Settings {
+    /// Supported Bing market/region presets for UI pickers.
+    pub const REGIONS: [&'static str; 7] =
+        ["en-US", "en-IN", "en-GB", "de-DE", "fr-FR", "ja-JP", "ROW"];
+
+    /// Supported rolling cache retention day presets.
+    pub const RETENTION_PRESETS: [usize; 5] = [7, 14, 30, 60, 90];
 }
 
 impl Default for Settings {
@@ -147,5 +156,35 @@ impl Default for Settings {
             start_at_logon: true,
             background_tray_mode: false,
         }
+    }
+}
+
+/// Converts a Unix timestamp in seconds to a UTC `YYYY-MM-DD` string without heavy dependencies.
+#[must_use]
+pub fn iso_date_from_unix_secs(secs: u64) -> String {
+    // Civil date from days since 1970-01-01 (Howard Hinnant algorithm).
+    let days = (secs / 86_400) as i64;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + i64::from(m <= 2);
+    format!("{year:04}-{m:02}-{d:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converts_unix_epoch_to_iso_dates() {
+        assert_eq!(iso_date_from_unix_secs(0), "1970-01-01");
+        // 2026-12-07T00:00:00Z = 1_796_601_600? Let's test a verified date: 2024-02-29T12:00:00Z = 1709208000.
+        assert_eq!(iso_date_from_unix_secs(1_709_208_000), "2024-02-29");
     }
 }

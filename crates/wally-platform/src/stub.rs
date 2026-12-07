@@ -4,7 +4,9 @@ use std::path::Path;
 
 use wally_core::FitMode;
 
-use crate::{PlatformError, SingleInstanceGuard, WallpaperBackend};
+use crate::{
+    LockScreenSetter, PlatformError, SingleInstanceGuard, TaskScheduler, WallpaperBackend,
+};
 
 #[derive(Debug, Default)]
 pub struct StubWallpaperBackend;
@@ -18,6 +20,32 @@ impl WallpaperBackend for StubWallpaperBackend {
 
     fn largest_monitor_dimensions(&self) -> Result<(u32, u32), PlatformError> {
         Ok((1920, 1080))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct StubLockScreenSetter;
+
+impl LockScreenSetter for StubLockScreenSetter {
+    fn set_lock_screen(&self, _image_path: &Path) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "lock screen updates are currently implemented for Windows only",
+        ))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct StubTaskScheduler;
+
+impl TaskScheduler for StubTaskScheduler {
+    fn sync_schedule(&self, _enabled: bool, _exe_path: &Path) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "background schedule registration is currently implemented for Windows only",
+        ))
+    }
+
+    fn is_installed(&self) -> Result<bool, PlatformError> {
+        Ok(false)
     }
 }
 

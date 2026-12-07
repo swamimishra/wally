@@ -10,14 +10,14 @@ mod stub;
 #[cfg(target_os = "windows")]
 mod windows;
 
-/// Errors surfaced by OS wallpaper, display, or concurrency adapters.
+/// Errors surfaced by OS wallpaper, lock screen, scheduler, or concurrency adapters.
 #[derive(Debug, Error)]
 pub enum PlatformError {
-    /// Target OS is not yet implemented for this operation.
+    /// Target OS or architecture does not support this operation.
     #[error("unsupported platform: {0}")]
     Unsupported(&'static str),
 
-    /// OS API or COM call failed.
+    /// OS API, WinRT, or COM call failed.
     #[error("platform call failed: {0}")]
     Api(String),
 
@@ -41,6 +41,30 @@ pub trait WallpaperBackend {
     fn largest_monitor_dimensions(&self) -> Result<(u32, u32), PlatformError>;
 }
 
+/// Abstracts OS lock-screen image updates.
+pub trait LockScreenSetter {
+    /// Applies `image_path` as the user's lock screen image.
+    ///
+    /// # Errors
+    /// Returns [`PlatformError`] if the OS blocks or rejects the update.
+    fn set_lock_screen(&self, image_path: &Path) -> Result<(), PlatformError>;
+}
+
+/// Abstracts per-user background schedule registration (`wally --update`).
+pub trait TaskScheduler {
+    /// Installs/updates or removes the per-user automatic background schedule.
+    ///
+    /// # Errors
+    /// Returns [`PlatformError`] if task registration or removal fails.
+    fn sync_schedule(&self, enabled: bool, exe_path: &Path) -> Result<(), PlatformError>;
+
+    /// Returns whether the background schedule is currently registered.
+    ///
+    /// # Errors
+    /// Returns [`PlatformError`] if querying the scheduler fails.
+    fn is_installed(&self) -> Result<bool, PlatformError>;
+}
+
 /// RAII guard preventing overlapping background runs.
 pub trait SingleInstanceGuard {}
 
@@ -56,6 +80,32 @@ pub fn default_wallpaper_backend() -> Result<Box<dyn WallpaperBackend>, Platform
     #[cfg(not(target_os = "windows"))]
     {
         Ok(Box::new(stub::StubWallpaperBackend))
+    }
+}
+
+/// Creates the active OS [`LockScreenSetter`].
+#[must_use]
+pub fn default_lock_screen_setter() -> Box<dyn LockScreenSetter> {
+    #[cfg(target_os = "windows")]
+    {
+        Box::new(windows::WindowsLockScreenSetter)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Box::new(stub::StubLockScreenSetter)
+    }
+}
+
+/// Creates the active OS [`TaskScheduler`].
+#[must_use]
+pub fn default_task_scheduler() -> Box<dyn TaskScheduler> {
+    #[cfg(target_os = "windows")]
+    {
+        Box::new(windows::WindowsTaskScheduler)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Box::new(stub::StubTaskScheduler)
     }
 }
 

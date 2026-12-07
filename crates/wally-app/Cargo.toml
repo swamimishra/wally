@@ -19,6 +19,7 @@ image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tray-icon.workspace = true
 ureq.workspace = true
 wally-core = { path = "../wally-core" }
 wally-platform = { path = "../wally-platform" }
