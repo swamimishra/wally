@@ -1,0 +1,24 @@
+[package]
+name = "wally-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Lightweight daily wallpaper app and updater built with Rust and iced."
+
+[[bin]]
+name = "wally"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+directories.workspace = true
+iced.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+wally-core = { path = "../wally-core" }
+wally-platform = { path = "../wally-platform" }
