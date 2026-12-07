@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.2.0] - 2026-12-07
+
+### Added
+- **App Icon & Branding:** Custom transparent squircle logo (`assets/wally-logo.png`, `assets/wally.ico`) embedded via `winresource` into `wally.exe` PE resources, `iced` titlebar/taskbar icon, header & About UI, and `tray-icon`.
+- **Windows Setup Wizard (`installer/wally.iss`):** Per-user, zero-UAC Inno Setup `.exe` installer creating Desktop & Start Menu shortcuts, optional scheduled updates & tray mode tasks, and clean Apps & Features uninstall.
+- **Quick Header Tray Toggle:** One-click `Tray: Off (0 MB Idle)` / `Tray: On` pill in the main header plus `--enable-tray` CLI flag.
+
 ## [0.1.1] - 2026-12-07
 
 ### Fixed

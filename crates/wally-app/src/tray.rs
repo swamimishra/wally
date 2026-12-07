@@ -8,6 +8,8 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
 };
 
+use crate::icon;
+
 /// Actions emitted when the user interacts with the system tray icon or menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
@@ -175,38 +177,7 @@ fn emit_action(action: TrayAction) {
 }
 
 fn build_tray_icon() -> Result<Icon, String> {
-    // Crisp 32x32 minimalist slate-and-horizon frame icon with zero external asset overhead.
-    const SIZE: usize = 32;
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let idx = (y * SIZE + x) * 4;
-            let border = !(2..SIZE - 2).contains(&x) || !(2..SIZE - 2).contains(&y);
-            let outer_cut = !(1..SIZE - 1).contains(&x) && !(1..SIZE - 1).contains(&y);
-            if outer_cut {
-                continue;
-            }
-            let (r, g, b, a) = if border {
-                (235, 240, 248, 255)
-            } else {
-                // Simple stylized mountain ridge silhouette over deep twilight blue.
-                let ridge_left = y as isize >= (22 - (x as isize - 10).abs());
-                let ridge_right = y as isize >= (20 - (x as isize - 21).abs());
-                let sun = ((x as isize - 11).pow(2) + (y as isize - 10).pow(2)) <= 9;
-                if ridge_left || ridge_right {
-                    (28, 37, 54, 255)
-                } else if sun {
-                    (250, 204, 21, 255)
-                } else {
-                    (59, 130, 246, 255)
-                }
-            };
-            rgba[idx] = r;
-            rgba[idx + 1] = g;
-            rgba[idx + 2] = b;
-            rgba[idx + 3] = a;
-        }
-    }
-    Icon::from_rgba(rgba, SIZE as u32, SIZE as u32)
-        .map_err(|err| format!("invalid generated tray icon: {err}"))
+    let (rgba, width, height) = icon::load_rgba()
+        .ok_or_else(|| String::from("failed to decode embedded Wally tray icon"))?;
+    Icon::from_rgba(rgba, width, height).map_err(|err| format!("invalid embedded tray icon: {err}"))
 }

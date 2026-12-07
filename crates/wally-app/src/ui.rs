@@ -15,6 +15,7 @@ use iced::{
 use wally_core::{CacheManifest, CachedPhoto, FitMode, PinState, Settings};
 
 use crate::{
+    icon,
     storage::AppStorage,
     tray::{TrayAction, TrayController, tray_subscription_stream},
     updater,
@@ -41,6 +42,7 @@ pub fn run(start_minimized: bool) -> iced::Result {
         size: (980.0, 680.0).into(),
         min_size: Some((740.0, 520.0).into()),
         visible: !start_minimized,
+        icon: icon::window_icon(),
         ..Default::default()
     })
     .run()
@@ -124,6 +126,7 @@ struct WallyApp {
     tray: TrayController,
     window_id: Option<window::Id>,
     image_cache: BoundedHandleCache,
+    logo_handle: iced_image::Handle,
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +192,7 @@ impl WallyApp {
             tray,
             window_id: None,
             image_cache: BoundedHandleCache::default(),
+            logo_handle: icon::ui_handle(),
         };
         app.warm_visible_handles();
 
@@ -457,23 +461,24 @@ impl WallyApp {
 
     fn view_header(&self) -> Element<'_, Message> {
         let mode_pill = if self.settings.background_tray_mode {
-            "Tray Mode"
+            "Tray: On"
         } else {
-            "0 MB Idle"
+            "Tray: Off (0 MB Idle)"
         };
 
         row![
+            iced_image(self.logo_handle.clone())
+                .width(Length::Fixed(34.0))
+                .height(Length::Fixed(34.0)),
             column![
-                text("Wally").size(24),
-                text(format!(
-                    "{} · {}",
-                    self.settings.source.display_name(),
-                    mode_pill
-                ))
-                .size(12),
+                text("Wally").size(22),
+                text(self.settings.source.display_name()).size(12),
             ]
-            .spacing(2),
+            .spacing(1),
             container(row![].width(Length::Fill)).width(Length::Fill),
+            button(text(mode_pill).size(12)).on_press(Message::ToggleBackgroundTray(
+                !self.settings.background_tray_mode
+            )),
             button(if self.updating {
                 "Updating..."
             } else {
@@ -686,8 +691,18 @@ impl WallyApp {
 
     fn view_about(&self) -> Element<'_, Message> {
         column![
-            text("About Wally").size(22),
-            text(format!("Version {}", env!("CARGO_PKG_VERSION"))).size(14),
+            row![
+                iced_image(self.logo_handle.clone())
+                    .width(Length::Fixed(48.0))
+                    .height(Length::Fixed(48.0)),
+                column![
+                    text("About Wally").size(22),
+                    text(format!("Version {}", env!("CARGO_PKG_VERSION"))).size(14),
+                ]
+                .spacing(2),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
             text("A lightweight, zero-bloat daily wallpaper app written in pure Rust + iced.")
                 .size(14),
             text("Anti-goals enforced: zero ads, zero telemetry, zero browser/search changes.")

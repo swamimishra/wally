@@ -50,7 +50,7 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
 
   windows-app-and-budget:
-    name: Windows App Build, Smoke Test & Size Budget
+    name: Windows App Build, Installer & Size Budget
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -66,7 +66,10 @@ jobs:
       - name: Test full workspace
         run: cargo test --workspace
 
-      - name: Build release binary, verify < 10 MB budget, and smoke test CLI
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress
+
+      - name: Build release binary, installer, smoke test CLI, and verify < 10 MB budgets
         shell: pwsh
         run: |
           cargo build --release -p wally-app
@@ -84,15 +87,35 @@ jobs:
           & $exe.FullName --update --dry-run
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $isccPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          } else {
+            $isccPath = $iscc.Source
+          }
+
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          & $isccPath /Q "/DAppVersion=0.2.0" "installer/wally.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $setup = Get-Item "dist/Wally-Setup-*-x86_64.exe" | Select-Object -First 1
+          $setupMb = [math]::Round($setup.Length / 1MB, 2)
+          Write-Host "Installer $($setup.Name) size: $setupMb MB ($($setup.Length) bytes)"
+          if ($setup.Length -gt 10MB) {
+            Write-Error "Installer size budget exceeded: $setupMb MB > 10 MB"
+            exit 1
+          }
+
           Copy-Item $exe.FullName "dist/wally.exe"
           Copy-Item "LICENSE" "dist/LICENSE"
           Copy-Item "README.md" "dist/README.md"
-          Compress-Archive -Path "dist/*" -DestinationPath "dist/wally-windows-x86_64.zip" -Force
+          Compress-Archive -Path "dist/wally.exe", "dist/LICENSE", "dist/README.md" -DestinationPath "dist/wally-windows-x86_64.zip" -Force
 
-      - name: Upload Windows build artifact
+      - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v7
         with:
           name: wally-windows-x86_64
-          path: dist/wally-windows-x86_64.zip
+          path: |
+            dist/Wally-Setup-*-x86_64.exe
+            dist/wally-windows-x86_64.zip
           if-no-files-found: error

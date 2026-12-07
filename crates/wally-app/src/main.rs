@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod icon;
 mod storage;
 mod tray;
 mod ui;
@@ -34,6 +35,10 @@ struct Cli {
     #[arg(long)]
     uninstall_task: bool,
 
+    /// Persist opt-in background tray mode enabled/disabled before launching.
+    #[arg(long)]
+    enable_tray: Option<bool>,
+
     /// Start hidden in the system tray when background tray mode is enabled.
     #[arg(long)]
     minimized: bool,
@@ -41,6 +46,16 @@ struct Cli {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+
+    if let Some(enabled) = cli.enable_tray {
+        if let Err(err) = apply_tray_preference(enabled) {
+            eprintln!("wally failed to save tray preference: {err}");
+            return ExitCode::FAILURE;
+        }
+        if !cli.update && !cli.dry_run && !cli.install_task && !cli.uninstall_task {
+            return ExitCode::SUCCESS;
+        }
+    }
 
     if cli.install_task {
         return handle_task_command(true);
@@ -81,4 +96,11 @@ fn handle_task_command(install: bool) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn apply_tray_preference(enabled: bool) -> Result<(), storage::StorageError> {
+    let store = storage::AppStorage::open_default()?;
+    let mut settings = store.load_settings()?;
+    settings.background_tray_mode = enabled;
+    store.save_settings(&settings)
 }

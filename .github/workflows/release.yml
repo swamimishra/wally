@@ -25,9 +25,13 @@ jobs:
       - name: Verify full workspace tests before release
         run: cargo test --workspace
 
-      - name: Build stripped release binary and package archive
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress
+
+      - name: Build stripped release binary and Windows installer
         shell: pwsh
         run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
           cargo build --release -p wally-app
           $exe = Get-Item "target/release/wally.exe"
           $mb = [math]::Round($exe.Length / 1MB, 2)
@@ -37,17 +41,35 @@ jobs:
             exit 1
           }
 
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          $isccPath = if ($iscc) { $iscc.Source } else { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          & $isccPath /Q "/DAppVersion=$ver" "installer/wally.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $setup = Get-Item "dist/Wally-Setup-$ver-x86_64.exe"
+          $setupMb = [math]::Round($setup.Length / 1MB, 2)
+          Write-Host "Installer $($setup.Name) size: $setupMb MB ($($setup.Length) bytes)"
+          if ($setup.Length -gt 10MB) {
+            Write-Error "Installer size budget exceeded: $setupMb MB > 10 MB"
+            exit 1
+          }
+
           New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
           Copy-Item $exe.FullName "release-assets/wally.exe"
+          Copy-Item $setup.FullName "release-assets/$($setup.Name)"
           Copy-Item "LICENSE" "release-assets/LICENSE"
           Copy-Item "README.md" "release-assets/README.md"
           Compress-Archive -Path "release-assets/wally.exe", "release-assets/LICENSE", "release-assets/README.md" -DestinationPath "release-assets/wally-windows-x86_64.zip" -Force
 
           $exeHash = (Get-FileHash "release-assets/wally.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           $zipHash = (Get-FileHash "release-assets/wally-windows-x86_64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $setupHash = (Get-FileHash "release-assets/$($setup.Name)" -Algorithm SHA256).Hash.ToLowerInvariant()
           @(
             "$exeHash  wally.exe",
-            "$zipHash  wally-windows-x86_64.zip"
+            "$zipHash  wally-windows-x86_64.zip",
+            "$setupHash  $($setup.Name)"
           ) | Set-Content -Path "release-assets/SHA256SUMS.txt" -Encoding ascii
 
       - name: Publish GitHub Release
@@ -55,6 +77,7 @@ jobs:
         with:
           generate_release_notes: true
           files: |
+            release-assets/Wally-Setup-*-x86_64.exe
             release-assets/wally-windows-x86_64.zip
             release-assets/wally.exe
             release-assets/SHA256SUMS.txt

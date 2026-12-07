@@ -1,10 +1,29 @@
-# Wally
+<p align="center">
+  <img src="assets/wally-logo.png" alt="Wally Logo" width="112" />
+</p>
 
-[![CI](https://github.com/swamimishra/wally/actions/workflows/ci.yml/badge.svg)](https://github.com/swamimishra/wally/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+<h1 align="center">Wally</h1>
+
+<p align="center">
+  <a href="https://github.com/swamimishra/wally/actions/workflows/ci.yml">
+    <img src="https://github.com/swamimishra/wally/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <a href="https://github.com/swamimishra/wally/releases">
+    <img src="https://img.shields.io/github/v/release/swamimishra/wally?label=release" alt="Release" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" />
+  </a>
+</p>
 
 > **A crisp new photo on your desktop every day, from an app you never notice.**
-> Zero ads, zero telemetry, zero browser nudges—and **0 MB idle RAM** by default (with an optional system tray mode if you want it).
+> Zero ads, zero telemetry, zero browser nudges—and **0 MB idle RAM** by default (with an optional system tray toggle if you want it).
+
+---
+
+## Install on Windows
+
+Download **`Wally-Setup-<version>-x86_64.exe`** from [GitHub Releases](https://github.com/swamimishra/wally/releases) for a clean, zero-UAC Windows installation wizard (Desktop & Start Menu shortcuts, optional daily background updates, optional system tray mode, and clean Apps & Features uninstall)—or download portable `wally.exe`.
 
 ---
 
@@ -15,10 +34,10 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 **Wally** is built in pure Rust around a single rule: **do one job cleanly and get out of the way.**
 
 - **0 MB idle by default:** `wally.exe --update` runs via Windows Task Scheduler (zero UAC), applies today's wallpaper across all monitors (and optionally lock screen), prunes old cache files, and exits. Closing the app window terminates the process completely.
-- **Opt-in system tray mode:** Toggle **"Keep running in system tray when closing window"** in Settings to hide to the Windows notification area (`tray-icon`) with *Open*, *Update Today's Photo*, *Next Cached Photo*, and *Quit*.
+- **Opt-in system tray mode:** Toggle **"Tray: Off / On"** right in the header or Settings (or in the installer) to hide to the Windows notification area (`tray-icon`) with *Open*, *Update Today's Photo*, *Next Cached Photo*, and *Quit*.
 - **Pure Rust UI (`iced`):** No Electron, no WebView2, no HTML/CSS—direct GPU rendering (`wgpu`) with `tiny-skia` software fallback and a bounded image handle cache.
 - **Zero-UAC Windows Task Scheduler:** Registers per-user `LogonTrigger` + daily `CalendarTrigger` with `StartWhenAvailable` and `LeastPrivilege` from Settings or via `--install-task` / `--uninstall-task`.
-- **Pluggable photo sources:** Starting with **Bing Daily Feed** (`v0.1`–`v0.3`), followed by **Wikimedia Commons Picture of the Day** (`v0.4`) as the open-licensed public release default.
+- **Pluggable photo sources:** Starting with **Bing Daily Feed** (`v0.1`–`v0.2`), followed by **Wikimedia Commons Picture of the Day** (`v0.4`) as the open-licensed public release default.
 
 ---
 
@@ -26,27 +45,29 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 
 | Metric | Target | Strategy |
 | :--- | :--- | :--- |
-| **Release binary** | `< 10 MB` | Single `.exe`, `opt-level = "s"`, LTO, stripped symbols, OS `native-tls` |
+| **Installer download** | `< 10 MB` | Inno Setup LZMA2 (`~3 MB` setup exe; `< 10 MB` standalone `wally.exe`) |
 | **Idle RAM (default mode)** | `0 MB` | Scheduled `--update` exits; window close terminates process |
 | **Open-window RAM** | `< 60 MB` | Pre-generated thumbnails + `BoundedHandleCache` in `iced` |
 | **Window open time** | `< 300 ms` | Offline-first startup from local `metadata.json` |
 | **Background `--update`** | `< 200 ms` local overhead | Named mutex + debounce/exponential backoff + atomic writes |
 | **Disk cache** | ~30 days (configurable) | Rolling pruning that always protects active & pinned photos |
 
-*(Every push & PR verifies the `< 10 MB` release binary budget in GitHub Actions.)*
+*(Every push & PR verifies both `wally.exe` and `Wally-Setup.exe` stay `< 10 MB` in GitHub Actions.)*
 
 ---
 
 ## Workspace & Engineering Architecture
 
 ```text
+assets/             # Transparent squircle app logo (.png & multi-size .ico)
+installer/          # Inno Setup 6 zero-UAC Windows installer (Wally-Setup.exe)
 crates/
 ├── wally-core      # OS-independent domain models, PhotoSource trait, Bing parser, debounce/backoff, pruning
 ├── wally-platform  # Cross-platform OS traits (WallpaperBackend, LockScreenSetter, TaskScheduler, Mutex)
 └── wally-app       # Single binary entrypoint: CLI (`--update`, `--install-task`) + `iced` UI + opt-in `tray-icon`
 ```
 
-- **Modern CI/CD Pipeline:** Cross-OS `fmt`, `clippy -D warnings`, and `test` matrix (`windows-latest`, `ubuntu-latest`, `macos-latest`), `cargo-deny` license/RustSec supply-chain checks (`deny.toml`), Windows release binary size gate + CLI smoke tests + artifact uploads, Dependabot, and tag-driven GitHub Releases (`.github/workflows/release.yml`).
+- **Modern CI/CD Pipeline:** Cross-OS `fmt`, `clippy -D warnings`, and `test` matrix (`windows-latest`, `ubuntu-latest` + `aarch64-apple-darwin` check), `cargo-deny` license/RustSec audit (`deny.toml`), Windows release binary & Inno Setup installer build + `< 10 MB` budget gates + CLI smoke tests, Dependabot, and automated GitHub Releases (`.github/workflows/release.yml`).
 - **Agentic Engineering Ready:** See [AGENTS.md](AGENTS.md), [docs/DESIGN.md](docs/DESIGN.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
@@ -59,6 +80,9 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --release -p wally-app
+
+# Build Windows Setup installer (requires Inno Setup 6)
+iscc /DAppVersion=0.2.0 installer/wally.iss
 
 # CLI modes
 cargo run -p wally-app                         # Open desktop UI
