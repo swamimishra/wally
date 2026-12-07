@@ -1,9 +1,10 @@
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.2"
 #endif
 
 [Setup]
 AppId={{8E9B7D12-5C3A-4E81-A9D2-7F1E2A4B6C90}
+CloseApplications=force
 AppName=Wally
 AppVersion={#AppVersion}
 AppVerName=Wally {#AppVersion}
@@ -51,3 +52,36 @@ Filename: "{app}\wally.exe"; Description: "Launch Wally now"; Flags: nowait post
 
 [UninstallRun]
 Filename: "{app}\wally.exe"; Parameters: "--uninstall-task"; Flags: runhidden waituntilterminated; RunOnceId: "WallyUninstallTask"
+
+[Code]
+procedure StopRunningWally();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM wally.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(250);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  OldUninstall: String;
+  ResultCode: Integer;
+begin
+  StopRunningWally();
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8E9B7D12-5C3A-4E81-A9D2-7F1E2A4B6C90}_is1', 'UninstallString', OldUninstall) then
+  begin
+    OldUninstall := RemoveQuotes(OldUninstall);
+    if FileExists(OldUninstall) then
+    begin
+      Exec(OldUninstall, '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Sleep(250);
+    end;
+  end;
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningWally();
+  Result := True;
+end;

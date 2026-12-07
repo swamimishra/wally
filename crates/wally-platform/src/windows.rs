@@ -5,13 +5,19 @@ use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
 use wally_core::FitMode;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RPC_E_CHANGED_MODE},
+        Foundation::{
+            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RPC_E_CHANGED_MODE,
+            WAIT_OBJECT_0,
+        },
         System::{
             Com::{
                 CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
                 CoUninitialize,
             },
-            Threading::CreateMutexW,
+            Threading::{
+                CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent,
+                WaitForSingleObject,
+            },
         },
         UI::Shell::{
             DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER, DWPOS_FILL, DWPOS_FIT, DWPOS_SPAN,
@@ -25,7 +31,8 @@ use windows::{
 use windows::{Storage::StorageFile, System::UserProfile::LockScreen};
 
 use crate::{
-    LockScreenSetter, PlatformError, SingleInstanceGuard, TaskScheduler, WallpaperBackend,
+    LockScreenSetter, PlatformError, SingleInstanceGuard, TaskScheduler, WakeSignal,
+    WallpaperBackend,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -385,6 +392,49 @@ pub(crate) fn acquire_named_mutex(
     Ok(Some(Box::new(WindowsMutexGuard(handle))))
 }
 
+struct WindowsWakeEvent(HANDLE);
+
+// SAFETY: Win32 Event handles are kernel synchronization objects safe to wait on from a dedicated thread.
+unsafe impl Send for WindowsWakeEvent {}
+
+impl WakeSignal for WindowsWakeEvent {
+    fn wait_for_wake(&self) -> bool {
+        // SAFETY: `self.0` is an open Win32 Event handle kept valid until `Drop`.
+        unsafe { WaitForSingleObject(self.0, INFINITE) == WAIT_OBJECT_0 }
+    }
+}
+
+impl Drop for WindowsWakeEvent {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` was created by `CreateEventW` and is owned by this guard.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+pub(crate) fn create_event_listener(name: &str) -> Result<Box<dyn WakeSignal>, PlatformError> {
+    let h_name = HSTRING::from(name);
+    // SAFETY: Auto-reset event initially unsignaled; `None` uses default security descriptor.
+    let handle = unsafe { CreateEventW(None, false, false, &h_name) }
+        .map_err(|err| PlatformError::Api(format!("CreateEventW failed: {err}")))?;
+    Ok(Box::new(WindowsWakeEvent(handle)))
+}
+
+pub(crate) fn signal_named_event(name: &str) -> Result<bool, PlatformError> {
+    let h_name = HSTRING::from(name);
+    // SAFETY: Opens an existing named event with modify permission only.
+    let Ok(handle) = (unsafe { OpenEventW(EVENT_MODIFY_STATE, false, &h_name) }) else {
+        return Ok(false);
+    };
+    // SAFETY: `handle` is valid and opened with `EVENT_MODIFY_STATE`.
+    let res = unsafe { SetEvent(handle) };
+    // SAFETY: Always release our duplicate handle after signaling.
+    let _ = unsafe { CloseHandle(handle) };
+    res.map_err(|err| PlatformError::Api(format!("SetEvent failed: {err}")))?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,6 +451,14 @@ mod tests {
         drop(first);
         let third = acquire_named_mutex(&lock_name).expect("re-acquire after drop should succeed");
         assert!(third.is_some());
+    }
+
+    #[test]
+    fn wake_listener_receives_cross_handle_signal() {
+        let event_name = format!("Local\\wally-test-wake-{}", std::process::id());
+        let listener = create_event_listener(&event_name).expect("create event");
+        assert!(signal_named_event(&event_name).expect("signal event"));
+        assert!(listener.wait_for_wake());
     }
 
     #[test]

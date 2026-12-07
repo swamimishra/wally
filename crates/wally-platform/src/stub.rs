@@ -5,7 +5,8 @@ use std::path::Path;
 use wally_core::FitMode;
 
 use crate::{
-    LockScreenSetter, PlatformError, SingleInstanceGuard, TaskScheduler, WallpaperBackend,
+    LockScreenSetter, PlatformError, SingleInstanceGuard, TaskScheduler, WakeSignal,
+    WallpaperBackend,
 };
 
 #[derive(Debug, Default)]
@@ -57,4 +58,21 @@ pub(crate) fn acquire_stub_lock(
     _name: &str,
 ) -> Result<Option<Box<dyn SingleInstanceGuard>>, PlatformError> {
     Ok(Some(Box::new(StubGuard)))
+}
+
+struct StubWakeSignal;
+
+impl WakeSignal for StubWakeSignal {
+    fn wait_for_wake(&self) -> bool {
+        std::thread::park();
+        false
+    }
+}
+
+pub(crate) fn create_stub_wake_listener(_name: &str) -> Result<Box<dyn WakeSignal>, PlatformError> {
+    Ok(Box::new(StubWakeSignal))
+}
+
+pub(crate) fn signal_stub_wake(_name: &str) -> Result<bool, PlatformError> {
+    Ok(false)
 }

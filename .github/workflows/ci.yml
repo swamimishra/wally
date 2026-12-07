@@ -94,8 +94,10 @@ jobs:
             $isccPath = $iscc.Source
           }
 
+          $verLine = (Get-Content "Cargo.toml" | Where-Object { $_ -match '^version\s*=\s*"([^"]+)"' } | Select-Object -First 1)
+          $ver = if ($verLine -match '"([^"]+)"') { $Matches[1] } else { "0.2.1" }
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
-          & $isccPath /Q "/DAppVersion=0.2.0" "installer/wally.iss"
+          & $isccPath /Q "/DAppVersion=$ver" "installer/wally.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $setup = Get-Item "dist/Wally-Setup-*-x86_64.exe" | Select-Object -First 1

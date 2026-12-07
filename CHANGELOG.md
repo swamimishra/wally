@@ -11,6 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.2.2] - 2026-12-07
+
+### Changed
+- **Bing-Style Side Panel UI (`440x700`):** Opens as a compact vertical side panel docked at the bottom-right above the taskbar, displaying the featured 16:9 photo and a 3-column thumbnail grid without startup `"Loaded N cached day(s)"` banner clutter.
+- **Software Renderer (`tiny-skia`):** Removed `wgpu`/GPU driver overhead, reducing open-window memory to ~13–15 MB private / ~40 MB working set with 0% idle CPU.
+- **Additional Bing Market Preset:** Added `zh-CN` alongside `en-US`, `en-IN`, `en-GB`, `de-DE`, `fr-FR`, `ja-JP`, and `ROW`.
+
+### Fixed
+- Enforce single GUI instance via `Local\wally-gui` mutex; launching a second `wally.exe` signals `Local\wally-show` to restore and focus the running window (even when minimized to the system tray) and exits immediately.
+- Added `AppMutex` & `CloseApplications=yes` in `installer/wally.iss` for clean upgrades and uninstalls.
+
+## [0.2.1] - 2026-12-07
+
+### Changed
+- Switched `iced` to its pure `tiny-skia` software renderer (dropping `wgpu`/DX12 driver overhead), cutting open-window RAM from ~179 MB down to ~45 MB Working Set (~18 MB private), avoiding GPU startup delay, and further shrinking binary & installer sizes.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

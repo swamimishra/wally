@@ -169,7 +169,7 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     manifest.record_attempt_success(now_secs, &today_iso);
 
     let newest_id = entries[0].id.clone();
-    let mut applied_msg = format!("Cached {} photo(s); kept pinned wallpaper.", entries.len());
+    let mut applied_msg = String::from("Fetched wallpapers; kept pinned wallpaper.");
     if manifest.should_auto_apply()
         && let Some(newest) = manifest
             .items

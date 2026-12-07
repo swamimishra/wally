@@ -11,6 +11,10 @@ mod updater;
 use std::process::ExitCode;
 
 use clap::Parser;
+use wally_platform::{signal_wake, try_acquire_instance_lock};
+
+const GUI_MUTEX_NAME: &str = "Local\\wally-gui";
+pub(crate) const GUI_WAKE_EVENT_NAME: &str = "Local\\wally-show";
 
 #[derive(Debug, Parser)]
 #[command(name = "wally", version, about = "Lightweight daily wallpaper app")]
@@ -77,11 +81,17 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-    } else if let Err(err) = ui::run(cli.minimized) {
-        eprintln!("wally UI failed: {err}");
-        ExitCode::FAILURE
     } else {
-        ExitCode::SUCCESS
+        let Ok(Some(_gui_guard)) = try_acquire_instance_lock(GUI_MUTEX_NAME) else {
+            let _ = signal_wake(GUI_WAKE_EVENT_NAME);
+            return ExitCode::SUCCESS;
+        };
+        if let Err(err) = ui::run(cli.minimized) {
+            eprintln!("wally UI failed: {err}");
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
     }
 }
 

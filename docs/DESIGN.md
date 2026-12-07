@@ -17,7 +17,7 @@ Daily wallpaper utilities often carry heavy RAM/disk overhead, bundle web runtim
 ### Goals
 - **Automatic daily updates:** Fresh photo applied across all monitors with no user action.
 - **Zero idle footprint by default:** No resident background process (`0 MB` RAM when closed), plus an **opt-in System Tray toggle** in Settings for users who want quick tray access.
-- **Instant pure-Rust UI:** `iced` (`wgpu` + `tiny-skia`) opens offline-first (`< 300 ms`) from local cache with smooth scrolling.
+- **Instant pure-Rust UI:** `iced` (`tiny-skia`) opens offline-first (`< 300 ms`) from local cache with ~45 MB Working Set RAM and smooth scrolling.
 - **Cross-platform roadmap:** Windows first, keeping OS APIs behind traits so Linux (Wayland/X11) and macOS drop in cleanly.
 
 ### Anti-Goals (Hard Failures)

@@ -68,6 +68,42 @@ pub trait TaskScheduler {
 /// RAII guard preventing overlapping background runs.
 pub trait SingleInstanceGuard {}
 
+/// Cross-process wake listener signaled when a second GUI launch asks to restore focus.
+pub trait WakeSignal: Send {
+    /// Blocks until signaled (`true`) or closed/unrecoverable (`false`).
+    fn wait_for_wake(&self) -> bool;
+}
+
+/// Creates a named cross-process wake listener.
+///
+/// # Errors
+/// Returns [`PlatformError`] if creating the OS event primitive fails.
+pub fn create_wake_listener(name: &str) -> Result<Box<dyn WakeSignal>, PlatformError> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::create_event_listener(name)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        stub::create_stub_wake_listener(name)
+    }
+}
+
+/// Signals an existing GUI instance listening on `name` to restore and focus its window.
+///
+/// # Errors
+/// Returns [`PlatformError`] if signaling fails.
+pub fn signal_wake(name: &str) -> Result<bool, PlatformError> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::signal_named_event(name)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        stub::signal_stub_wake(name)
+    }
+}
+
 /// Creates the active OS [`WallpaperBackend`].
 ///
 /// # Errors

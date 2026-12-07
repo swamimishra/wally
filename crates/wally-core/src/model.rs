@@ -138,8 +138,9 @@ pub struct Settings {
 
 impl Settings {
     /// Supported Bing market/region presets for UI pickers.
-    pub const REGIONS: [&'static str; 7] =
-        ["en-US", "en-IN", "en-GB", "de-DE", "fr-FR", "ja-JP", "ROW"];
+    pub const REGIONS: [&'static str; 8] = [
+        "en-US", "en-IN", "en-GB", "de-DE", "fr-FR", "ja-JP", "zh-CN", "ROW",
+    ];
 
     /// Supported rolling cache retention day presets.
     pub const RETENTION_PRESETS: [usize; 5] = [7, 14, 30, 60, 90];
