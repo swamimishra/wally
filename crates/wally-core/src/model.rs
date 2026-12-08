@@ -9,6 +9,8 @@ pub enum PhotoSourceId {
     /// Microsoft Bing daily wallpaper feed (dev / personal dogfooding).
     #[default]
     Bing,
+    /// User-imported local wallpapers ("My collections").
+    Local,
     /// Wikimedia Commons Picture of the Day (planned public release default).
     WikimediaPotd,
 }
@@ -19,6 +21,7 @@ impl PhotoSourceId {
     pub const fn display_name(self) -> &'static str {
         match self {
             Self::Bing => "Bing Daily Photo",
+            Self::Local => "My Collection",
             Self::WikimediaPotd => "Wikimedia Commons POTD",
         }
     }
@@ -61,6 +64,9 @@ impl PhotoEntry {
     /// `OHR.EmperorAntarctica_EN-IN797..._UHD.jpg` resolve to `"ohr:emperorantarctica"`.
     #[must_use]
     pub fn canonical_media_key(&self) -> String {
+        if self.source == PhotoSourceId::Local {
+            return format!("local:{}", self.id);
+        }
         if let Some(slug) = extract_bing_ohr_slug(&self.image_url) {
             return format!("ohr:{slug}");
         }
@@ -232,13 +238,21 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Supported Bing market/region presets for UI pickers.
+    /// Representative regional Bing market hubs ordered with English metadata preferred first.
+    ///
+    /// Probing these hubs across Bing's 15-day archive covers every unique global Bing image
+    /// without per-market user configuration clutter.
+    pub const GLOBAL_BING_MARKETS: [&'static str; 9] = [
+        "en-US", "en-IN", "en-GB", "en-AU", "zh-CN", "ja-JP", "de-DE", "fr-FR", "ROW",
+    ];
+
+    /// Supported Bing market/region presets kept for CLI compatibility.
     pub const REGIONS: [&'static str; 8] = [
         "en-US", "en-IN", "en-GB", "de-DE", "fr-FR", "ja-JP", "zh-CN", "ROW",
     ];
 
     /// Supported rolling cache retention day presets.
-    pub const RETENTION_PRESETS: [usize; 5] = [7, 14, 30, 60, 90];
+    pub const RETENTION_PRESETS: [usize; 4] = [15, 30, 60, 90];
 }
 
 impl Default for Settings {

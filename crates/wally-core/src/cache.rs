@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PhotoEntry, PinState};
+use crate::{PhotoEntry, PhotoSourceId, PinState};
 
 const MIN_RECHECK_SECS: u64 = 15 * 60;
 const SAME_DAY_FRESH_SECS: u64 = 6 * 60 * 60;
@@ -41,6 +41,8 @@ pub struct CacheManifest {
     pub last_success_date: Option<String>,
     /// Consecutive failed update attempts used for exponential backoff.
     pub consecutive_failures: u32,
+    /// User-favorited wallpaper IDs protected from retention pruning.
+    pub favorite_ids: Vec<String>,
     /// Cached daily photo records ordered newest-first.
     pub items: Vec<CachedPhoto>,
 }
@@ -55,6 +57,42 @@ pub struct PrunePlan {
 }
 
 impl CacheManifest {
+    /// Returns `true` if `id` is marked as a user favorite.
+    #[must_use]
+    pub fn is_favorite(&self, id: &str) -> bool {
+        self.favorite_ids.iter().any(|fav| fav == id)
+    }
+
+    /// Toggles `id` in [`Self::favorite_ids`] and returns its new favorite status.
+    pub fn toggle_favorite(&mut self, id: &str) -> bool {
+        if let Some(pos) = self.favorite_ids.iter().position(|fav| fav == id) {
+            self.favorite_ids.remove(pos);
+            false
+        } else {
+            self.favorite_ids.push(id.to_owned());
+            true
+        }
+    }
+
+    fn protected_ids(&self) -> HashSet<&str> {
+        let mut protected: HashSet<&str> = HashSet::new();
+        if let Some(active) = self.active_id.as_deref() {
+            protected.insert(active);
+        }
+        if let Some(pinned) = self.pinned_id.as_deref() {
+            protected.insert(pinned);
+        }
+        for fav in &self.favorite_ids {
+            protected.insert(fav.as_str());
+        }
+        for item in &self.items {
+            if item.entry.source == PhotoSourceId::Local {
+                protected.insert(item.entry.id.as_str());
+            }
+        }
+        protected
+    }
+
     /// Inserts or updates a cached photo record and keeps items sorted newest-first by date.
     pub fn upsert(&mut self, record: CachedPhoto) {
         if let Some(existing) = self
@@ -147,16 +185,10 @@ impl CacheManifest {
 
     /// Plans removal of duplicate cached entries sharing a canonical media key across markets.
     ///
-    /// Keeps active/pinned entries first, otherwise retains the newest cached entry per photo.
+    /// Keeps active/pinned/favorite/local entries first, otherwise retains the newest rich entry.
     #[must_use]
     pub fn plan_deduplicate(&self) -> PrunePlan {
-        let mut protected: HashSet<&str> = HashSet::new();
-        if let Some(active) = self.active_id.as_deref() {
-            protected.insert(active);
-        }
-        if let Some(pinned) = self.pinned_id.as_deref() {
-            protected.insert(pinned);
-        }
+        let protected = self.protected_ids();
 
         let mut seen_keys: HashSet<String> = self
             .items
@@ -214,24 +246,25 @@ impl CacheManifest {
         }
     }
 
-    /// Computes which cache entries exceed `retention_days` while protecting active & pinned IDs.
+    /// Computes which cache entries exceed `retention_days` while protecting active, pinned, favorite & local IDs.
     #[must_use]
     pub fn plan_prune(&self, retention_days: usize) -> PrunePlan {
         let keep_limit = retention_days.max(1);
-        let mut protected: HashSet<&str> = HashSet::new();
-        if let Some(active) = self.active_id.as_deref() {
-            protected.insert(active);
-        }
-        if let Some(pinned) = self.pinned_id.as_deref() {
-            protected.insert(pinned);
-        }
+        let protected = self.protected_ids();
 
         let mut evicted_ids = Vec::new();
         let mut files_to_delete = Vec::new();
+        let mut remote_seen = 0usize;
 
-        for (idx, item) in self.items.iter().enumerate() {
+        for item in &self.items {
+            if item.entry.source != PhotoSourceId::Local {
+                remote_seen += 1;
+            }
             let id = item.entry.id.as_str();
-            if idx < keep_limit || protected.contains(id) {
+            if item.entry.source == PhotoSourceId::Local
+                || remote_seen <= keep_limit
+                || protected.contains(id)
+            {
                 continue;
             }
             evicted_ids.push(item.entry.id.clone());
@@ -402,5 +435,24 @@ mod tests {
         manifest.apply_prune(&plan);
         let remaining: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
         assert_eq!(remaining, vec!["20261202_en-US", "20261130_en-IN"]);
+    }
+
+    #[test]
+    fn favorites_and_local_collections_are_protected_from_pruning() {
+        let mut manifest = CacheManifest::default();
+        let mut local_photo = sample_cached("local-1", "2026-11-01");
+        local_photo.entry.source = PhotoSourceId::Local;
+        manifest.upsert(local_photo);
+        manifest.upsert(sample_cached("fav-1", "2026-12-01"));
+        manifest.upsert(sample_cached("old-1", "2026-12-02"));
+        manifest.upsert(sample_cached("new-1", "2026-12-03"));
+        assert!(manifest.toggle_favorite("fav-1"));
+
+        let plan = manifest.plan_prune(1);
+        assert_eq!(plan.evicted_ids, vec!["old-1"]);
+        manifest.apply_prune(&plan);
+
+        let ids: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, vec!["new-1", "fav-1", "local-1"]);
     }
 }

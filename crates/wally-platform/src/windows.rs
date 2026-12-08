@@ -1,18 +1,24 @@
 //! Windows COM (`IDesktopWallpaper`), WinRT (`LockScreen`), Task Scheduler, and Win32 mutexes.
 
-use std::{ffi::c_void, fs, os::windows::process::CommandExt, path::Path, process::Command};
+use std::{
+    ffi::c_void,
+    fs,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use wally_core::FitMode;
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE,
-            RPC_E_CHANGED_MODE, WAIT_OBJECT_0,
+            CloseHandle, ERROR_ALREADY_EXISTS, ERROR_CANCELLED, ERROR_SUCCESS, GetLastError,
+            HANDLE, RPC_E_CHANGED_MODE, WAIT_OBJECT_0,
         },
         System::{
             Com::{
                 CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-                CoUninitialize,
+                CoTaskMemFree, CoUninitialize,
             },
             Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
             Threading::{
@@ -20,9 +26,14 @@ use windows::{
                 WaitForSingleObject,
             },
         },
-        UI::Shell::{
-            DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER, DWPOS_FILL, DWPOS_FIT, DWPOS_SPAN,
-            DWPOS_STRETCH, DWPOS_TILE, DesktopWallpaper, IDesktopWallpaper,
+        UI::{
+            Shell::{
+                Common::COMDLG_FILTERSPEC, DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER, DWPOS_FILL,
+                DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE, DesktopWallpaper,
+                FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FileOpenDialog, IDesktopWallpaper,
+                IFileOpenDialog, SIGDN_FILESYSPATH, ShellExecuteW,
+            },
+            WindowsAndMessaging::SW_SHOWNORMAL,
         },
     },
     core::{HSTRING, w},
@@ -452,6 +463,75 @@ pub(crate) fn apps_use_dark_theme() -> bool {
         )
     };
     status == ERROR_SUCCESS && apps_use_light == 0
+}
+
+pub(crate) fn open_url(url: &str) -> Result<(), PlatformError> {
+    let target = HSTRING::from(url);
+    // SAFETY: Launches user-approved URL via default shell handler.
+    let res = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
+    if (res.0 as isize) <= 32 {
+        return Err(PlatformError::Api(format!(
+            "ShellExecuteW failed with code {}",
+            res.0 as isize
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn pick_image_files_dialog() -> Result<Vec<PathBuf>, PlatformError> {
+    let _com = ComApartmentGuard::initialize()?;
+    // SAFETY: Standard Windows Vista+ File Open COM dialog.
+    let dialog: IFileOpenDialog = unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL) }
+        .map_err(|err| PlatformError::Api(format!("CoCreateInstance(FileOpenDialog): {err}")))?;
+
+    let filters = [COMDLG_FILTERSPEC {
+        pszName: w!("Images (*.jpg; *.jpeg; *.png)"),
+        pszSpec: w!("*.jpg;*.jpeg;*.png"),
+    }];
+    // SAFETY: Filter literals live for the entire dialog call; flags constrain to existing files.
+    unsafe {
+        dialog
+            .SetFileTypes(&filters)
+            .map_err(|err| PlatformError::Api(format!("SetFileTypes: {err}")))?;
+        let opts = dialog
+            .GetOptions()
+            .map_err(|err| PlatformError::Api(format!("GetOptions: {err}")))?;
+        dialog
+            .SetOptions(opts | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST)
+            .map_err(|err| PlatformError::Api(format!("SetOptions: {err}")))?;
+        dialog
+            .SetTitle(w!("Add wallpapers to My Collections"))
+            .map_err(|err| PlatformError::Api(format!("SetTitle: {err}")))?;
+        if let Err(err) = dialog.Show(None) {
+            if err.code() == ERROR_CANCELLED.to_hresult() {
+                return Ok(Vec::new());
+            }
+            return Err(PlatformError::Api(format!("FileOpenDialog::Show: {err}")));
+        }
+
+        let items = dialog
+            .GetResults()
+            .map_err(|err| PlatformError::Api(format!("GetResults: {err}")))?;
+        let count = items
+            .GetCount()
+            .map_err(|err| PlatformError::Api(format!("GetCount: {err}")))?;
+
+        let mut paths = Vec::with_capacity(count as usize);
+        for idx in 0..count {
+            let item = items
+                .GetItemAt(idx)
+                .map_err(|err| PlatformError::Api(format!("GetItemAt: {err}")))?;
+            let pwstr = item
+                .GetDisplayName(SIGDN_FILESYSPATH)
+                .map_err(|err| PlatformError::Api(format!("GetDisplayName: {err}")))?;
+            let path_res = pwstr.to_string();
+            CoTaskMemFree(Some(pwstr.as_ptr().cast::<c_void>()));
+            if let Ok(text) = path_res {
+                paths.push(PathBuf::from(text));
+            }
+        }
+        Ok(paths)
+    }
 }
 
 #[cfg(test)]

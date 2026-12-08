@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.3.0] - 2026-12-08
+
+### Added
+- **Vector Navigation Symbols:** Crisp `iced::widget::canvas` vector icons paired with labels across `Home`, `Library`, `Settings`, `Feedback`, and `About`.
+- **Global 15-Day Zero-Duplicate Bing Sync:** Automatically probes Bing's 9 global regional hubs across `idx=0` & `idx=8` (full 15-day archive) with zero duplicates (`OHR.<PhotoSlug>`), eliminating manual per-market fetching.
+- **Library Tabs (`Themes`, `Favorites`, `My collections`):** Save favorite wallpapers (`♥`, protected from retention pruning) and import personal images from Windows Explorer (`+ Add`), with instant 1-click wallpaper apply on click (removed `Pin` & manual `Fetch` clutter).
+- **Zero-Telemetry Feedback Tab:** Choose feedback category, write a note, copy sanitized diagnostics to clipboard, or open a pre-filled GitHub Issue directly in your browser.
+
 ## [0.2.4] - 2026-12-08
 
 ### Added

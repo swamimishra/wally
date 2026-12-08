@@ -13,16 +13,24 @@ const BING_MAX_DAYS: usize = 8;
 pub struct BingRequest;
 
 impl BingRequest {
-    /// Builds the `HPImageArchive.aspx` URL, clamping `max_days` to Bing's `1..=8` limit.
+    /// Builds the `HPImageArchive.aspx` URL starting at `idx = 0`, clamping `max_days` to `1..=8`.
     #[must_use]
     pub fn archive_url(query: &PhotoQuery) -> String {
-        let count = query.max_days.clamp(1, BING_MAX_DAYS);
-        let market = if query.region.trim().is_empty() {
+        Self::archive_url_with_offset(&query.region, 0, query.max_days)
+    }
+
+    /// Builds the `HPImageArchive.aspx` URL with an explicit day offset (`idx`) up to Bing's archive window.
+    #[must_use]
+    pub fn archive_url_with_offset(region: &str, idx: usize, max_days: usize) -> String {
+        let count = max_days.clamp(1, BING_MAX_DAYS);
+        let market = if region.trim().is_empty() {
             "en-US"
         } else {
-            query.region.trim()
+            region.trim()
         };
-        format!("{BING_BASE_URL}{BING_ARCHIVE_PATH}?format=js&idx=0&n={count}&mkt={market}&uhd=1")
+        format!(
+            "{BING_BASE_URL}{BING_ARCHIVE_PATH}?format=js&idx={idx}&n={count}&mkt={market}&uhd=1"
+        )
     }
 
     /// Selects the highest appropriate resolution suffix (`_UHD.jpg` vs `_1920x1080.jpg`).
@@ -99,10 +107,11 @@ impl BingParser {
             .map(|item| {
                 let iso_date = format_bing_date(&item.startdate);
                 let (parsed_title, credit) = split_copyright(&item.copyright);
-                let title = if item.title.trim().is_empty() {
+                let raw_title = item.title.trim();
+                let title = if raw_title.is_empty() || raw_title.eq_ignore_ascii_case("info") {
                     parsed_title
                 } else {
-                    item.title.trim().to_owned()
+                    raw_title.to_owned()
                 };
                 let image_url = BingRequest::resolution_url(&item.urlbase, target_resolution);
                 let source_url = (!item.copyrightlink.trim().is_empty())

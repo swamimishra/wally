@@ -1,6 +1,6 @@
 //! Non-Windows placeholder backends (macOS & Linux implementation roadmap).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use wally_core::FitMode;
 
@@ -79,4 +79,14 @@ pub(crate) fn signal_stub_wake(_name: &str) -> Result<bool, PlatformError> {
 
 pub(crate) const fn stub_uses_dark_theme() -> bool {
     false
+}
+
+pub(crate) fn open_stub_url(_url: &str) -> Result<(), PlatformError> {
+    Err(PlatformError::Unsupported(
+        "external browser launch is not implemented for this platform",
+    ))
+}
+
+pub(crate) fn pick_stub_image_files() -> Result<Vec<PathBuf>, PlatformError> {
+    Ok(Vec::new())
 }

@@ -2,30 +2,34 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    fmt::Write as _,
     path::{Path, PathBuf},
 };
 
 use iced::{
     Alignment, Background, Border, Color, ContentFit, Element, Length, Point, Size, Subscription,
-    Task, Theme, keyboard, system, theme,
+    Task, Theme, clipboard, keyboard, system, theme,
     widget::{
-        button, column, container, image as iced_image, pick_list, row, scrollable, text, toggler,
+        button, column, container, image as iced_image, pick_list, row, scrollable, text,
+        text_input, toggler,
     },
     window,
 };
-use wally_core::{CacheManifest, CachedPhoto, FitMode, PinState, Settings, ThemePreference};
+use wally_core::{CacheManifest, CachedPhoto, FitMode, PhotoSourceId, Settings, ThemePreference};
 
 use crate::{
     GUI_WAKE_EVENT_NAME, icon,
+    icons::{self, Symbol},
     storage::AppStorage,
     tray::{TrayAction, TrayController, tray_subscription_stream},
     updater,
 };
 
 const MAX_PREVIEW_HANDLES: usize = 3;
-const MAX_THUMB_HANDLES: usize = 32;
-const SIDE_PANEL_WIDTH: f32 = 476.0;
-const SIDE_PANEL_HEIGHT: f32 = 684.0;
+const MAX_THUMB_HANDLES: usize = 48;
+const SIDE_PANEL_WIDTH: f32 = 484.0;
+const SIDE_PANEL_HEIGHT: f32 = 690.0;
+const GITHUB_REPO_URL: &str = "https://github.com/swamimishra/wally";
 
 fn side_panel_position(window_size: Size, monitor_size: Size) -> Point {
     const RIGHT_INSET: f32 = 18.0;
@@ -65,13 +69,34 @@ enum ActivePanel {
     Home,
     Library,
     Settings,
+    Feedback,
     About,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LibraryFilter {
-    All,
-    Pinned,
+enum LibraryTab {
+    Themes,
+    Favorites,
+    Collections,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FeedbackCategory {
+    Bug,
+    Feature,
+    Question,
+}
+
+impl FeedbackCategory {
+    const ALL: [Self; 3] = [Self::Bug, Self::Feature, Self::Question];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Bug => "Bug report",
+            Self::Feature => "Feature idea",
+            Self::Question => "Question",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -85,6 +110,7 @@ struct WallyPalette {
     muted: Color,
     accent: Color,
     active_ring: Color,
+    heart: Color,
     subtle_btn: Color,
     subtle_btn_hover: Color,
 }
@@ -102,6 +128,7 @@ impl WallyPalette {
                 muted: Color::from_rgb8(170, 178, 192),
                 accent: Color::from_rgb8(56, 152, 236),
                 active_ring: Color::from_rgb8(52, 199, 134),
+                heart: Color::from_rgb8(244, 96, 122),
                 subtle_btn: Color::from_rgb8(49, 53, 64),
                 subtle_btn_hover: Color::from_rgb8(60, 66, 80),
             }
@@ -116,6 +143,7 @@ impl WallyPalette {
                 muted: Color::from_rgb8(96, 106, 122),
                 accent: Color::from_rgb8(0, 103, 192),
                 active_ring: Color::from_rgb8(16, 124, 65),
+                heart: Color::from_rgb8(212, 48, 78),
                 subtle_btn: Color::WHITE,
                 subtle_btn_hover: Color::from_rgb8(239, 243, 249),
             }
@@ -188,7 +216,9 @@ struct WallyApp {
     manifest: CacheManifest,
     selected_idx: usize,
     active_panel: ActivePanel,
-    library_filter: LibraryFilter,
+    library_tab: LibraryTab,
+    feedback_category: FeedbackCategory,
+    feedback_note: String,
     system_dark: bool,
     status: String,
     updating: bool,
@@ -209,37 +239,46 @@ enum Message {
     KeyboardEvent(keyboard::Event),
     TrayEvent(TrayAction),
     SwitchPanel(ActivePanel),
-    SetLibraryFilter(LibraryFilter),
-    SelectDay(usize),
+    SwitchLibraryTab(LibraryTab),
+    SelectAndApply(usize),
     PrevDay,
     NextDay,
-    TogglePin,
-    ApplySelected,
+    ToggleFavorite(String),
+    AddCollectionPhotos,
+    RemoveCollectionPhoto(String),
     TriggerUpdate,
     UpdateFinished(Result<Option<String>, String>),
     ThemeSelected(ThemePreference),
-    RegionSelected(String),
     FitModeSelected(FitMode),
     RetentionSelected(usize),
     ToggleLockScreen(bool),
     ToggleStartAtLogon(bool),
     ToggleBackgroundTray(bool),
-    ToggleDeduplicate(bool),
+    FeedbackCategorySelected(FeedbackCategory),
+    FeedbackNoteChanged(String),
+    SubmitFeedbackGitHub,
+    CopyDiagnostics,
+    OpenUrl(String),
 }
 
 impl WallyApp {
     fn new(start_minimized: bool) -> (Self, Task<Message>) {
         let storage = AppStorage::open_default().ok();
-        let settings = storage
+        let mut settings = storage
             .as_ref()
             .and_then(|s| s.load_settings().ok())
             .unwrap_or_default();
+        if !settings.deduplicate_photos {
+            settings.deduplicate_photos = true;
+            if let Some(store) = &storage {
+                let _ = store.save_settings(&settings);
+            }
+        }
         let mut manifest = storage
             .as_ref()
             .and_then(|s| s.load_manifest().ok())
             .unwrap_or_default();
-        if settings.deduplicate_photos
-            && let Some(store) = &storage
+        if let Some(store) = &storage
             && updater::deduplicate_manifest(store, &mut manifest) > 0
         {
             let _ = store.save_manifest(&manifest);
@@ -249,7 +288,7 @@ impl WallyApp {
 
         let mut tray = TrayController::new();
         let mut status = if manifest.items.is_empty() {
-            String::from("Click Refresh to fetch today's Bing wallpaper.")
+            String::from("Click Refresh to download global Bing wallpapers.")
         } else {
             String::new()
         };
@@ -268,7 +307,9 @@ impl WallyApp {
             manifest,
             selected_idx: 0,
             active_panel: ActivePanel::Home,
-            library_filter: LibraryFilter::All,
+            library_tab: LibraryTab::Themes,
+            feedback_category: FeedbackCategory::Bug,
+            feedback_note: String::new(),
             system_dark,
             status,
             updating: false,
@@ -377,9 +418,7 @@ impl WallyApp {
                 TrayAction::NextWallpaper => {
                     if !self.manifest.items.is_empty() {
                         let next_idx = (self.selected_idx + 1) % self.manifest.items.len();
-                        self.selected_idx = next_idx;
-                        self.warm_visible_handles();
-                        return self.update(Message::ApplySelected);
+                        self.apply_index(next_idx);
                     }
                 }
                 TrayAction::Quit => {
@@ -393,74 +432,76 @@ impl WallyApp {
                     self.status.clear();
                 }
             }
-            Message::SetLibraryFilter(filter) => {
-                self.library_filter = filter;
+            Message::SwitchLibraryTab(tab) => {
+                self.library_tab = tab;
                 if !self.updating {
                     self.status.clear();
                 }
             }
-            Message::SelectDay(idx) => {
-                if idx < self.manifest.items.len() {
-                    self.selected_idx = idx;
-                    self.warm_visible_handles();
-                    if !self.updating {
-                        self.status.clear();
-                    }
-                }
+            Message::SelectAndApply(idx) => {
+                self.apply_index(idx);
             }
             Message::PrevDay => {
                 if self.selected_idx + 1 < self.manifest.items.len() {
-                    self.selected_idx += 1;
-                    self.warm_visible_handles();
-                    if !self.updating {
-                        self.status.clear();
-                    }
+                    self.apply_index(self.selected_idx + 1);
                 }
             }
             Message::NextDay => {
-                self.selected_idx = self.selected_idx.saturating_sub(1);
-                self.warm_visible_handles();
-                if !self.updating {
-                    self.status.clear();
+                if self.selected_idx > 0 {
+                    self.apply_index(self.selected_idx - 1);
                 }
             }
-            Message::TogglePin => {
-                if let Some(current) = self.manifest.items.get(self.selected_idx) {
-                    let current_id = current.entry.id.clone();
-                    if self.manifest.pin_state == PinState::Pinned
-                        && self.manifest.pinned_id.as_deref() == Some(&current_id)
-                    {
-                        self.manifest.pin_state = PinState::Auto;
-                        self.manifest.pinned_id = None;
-                        self.status = String::from("Unpinned — daily updates resumed.");
-                    } else {
-                        self.manifest.pin_state = PinState::Pinned;
-                        self.manifest.pinned_id = Some(current_id);
-                        self.status = String::from("Pinned — this wallpaper will stay active.");
+            Message::ToggleFavorite(id) => {
+                let is_fav = self.manifest.toggle_favorite(&id);
+                self.persist_manifest();
+                self.status = if is_fav {
+                    String::from("Added to Favorites.")
+                } else {
+                    String::from("Removed from Favorites.")
+                };
+            }
+            Message::AddCollectionPhotos => match wally_platform::pick_image_files() {
+                Ok(paths) if !paths.is_empty() => {
+                    if let Some(storage) = &self.storage {
+                        match updater::import_local_photos(storage, &mut self.manifest, &paths) {
+                            Ok(count) => {
+                                self.selected_idx = 0;
+                                self.image_cache.clear();
+                                self.warm_visible_handles();
+                                self.library_tab = LibraryTab::Collections;
+                                self.apply_index(0);
+                                self.status = format!("Added {count} photo(s) to My collections.");
+                            }
+                            Err(err) => {
+                                self.status = format!("Import failed: {err}");
+                            }
+                        }
                     }
-                    self.persist_manifest();
                 }
-            }
-            Message::ApplySelected => {
-                if let (Some(storage), Some(item)) =
-                    (&self.storage, self.manifest.items.get(self.selected_idx))
-                {
-                    let id = item.entry.id.clone();
-                    match updater::apply_cached_photo(
-                        storage,
-                        &mut self.manifest,
-                        &self.settings,
-                        &id,
-                    ) {
-                        Ok(msg) => self.status = msg,
-                        Err(err) => self.status = format!("Failed to apply: {err}"),
+                Ok(_) => {}
+                Err(err) => {
+                    self.status = format!("Could not open picker: {err}");
+                }
+            },
+            Message::RemoveCollectionPhoto(id) => {
+                if let Some(storage) = &self.storage {
+                    match updater::remove_local_photo(storage, &mut self.manifest, &id) {
+                        Ok(()) => {
+                            self.selected_idx = self
+                                .selected_idx
+                                .min(self.manifest.items.len().saturating_sub(1));
+                            self.image_cache.clear();
+                            self.warm_visible_handles();
+                            self.status = String::from("Removed from My collections.");
+                        }
+                        Err(err) => self.status = format!("Remove failed: {err}"),
                     }
                 }
             }
             Message::TriggerUpdate => {
                 if !self.updating {
                     self.updating = true;
-                    self.status = String::from("Checking for new wallpapers...");
+                    self.status = String::from("Fetching global Bing wallpapers (15 days)...");
                     return Task::perform(
                         async { updater::run_update(false, true).map_err(|err| err.to_string()) },
                         Message::UpdateFinished,
@@ -479,7 +520,7 @@ impl WallyApp {
                             self.image_cache.clear();
                             self.warm_visible_handles();
                         }
-                        self.status = msg.unwrap_or_else(|| String::from("Up to date."));
+                        self.status = msg.unwrap_or_else(|| String::from("Library up to date."));
                     }
                     Err(err) => {
                         self.status = format!("Update failed: {err}");
@@ -490,11 +531,6 @@ impl WallyApp {
                 self.settings.theme_mode = pref;
                 self.persist_settings();
                 self.status = format!("Theme set to {}.", pref.label());
-            }
-            Message::RegionSelected(region) => {
-                self.settings.region = region.clone();
-                self.persist_settings();
-                self.status = format!("Market set to {region}. Click Refresh to fetch.");
             }
             Message::FitModeSelected(fit) => {
                 self.settings.fit_mode = fit;
@@ -546,28 +582,97 @@ impl WallyApp {
                     }
                 }
             }
-            Message::ToggleDeduplicate(enabled) => {
-                self.settings.deduplicate_photos = enabled;
-                self.persist_settings();
-                if enabled && let Some(storage) = &self.storage {
-                    let removed = updater::deduplicate_manifest(storage, &mut self.manifest);
-                    self.selected_idx = self
-                        .selected_idx
-                        .min(self.manifest.items.len().saturating_sub(1));
-                    self.image_cache.clear();
-                    self.warm_visible_handles();
-                    self.persist_manifest();
-                    self.status = if removed > 0 {
-                        format!("Cleaned {removed} duplicate market photo(s).")
-                    } else {
-                        String::from("Duplicate market photo skipping enabled.")
-                    };
-                } else {
-                    self.status = String::from("Duplicate market photo skipping disabled.");
+            Message::FeedbackCategorySelected(cat) => {
+                self.feedback_category = cat;
+            }
+            Message::FeedbackNoteChanged(note) => {
+                self.feedback_note = note;
+            }
+            Message::SubmitFeedbackGitHub => {
+                let url = self.build_github_issue_url();
+                match wally_platform::open_external_url(&url) {
+                    Ok(()) => {
+                        self.status = String::from("Opened GitHub feedback form in browser.");
+                    }
+                    Err(err) => {
+                        self.status = format!("Unable to open browser: {err}");
+                    }
+                }
+            }
+            Message::CopyDiagnostics => {
+                let diag = self.diagnostics_summary();
+                self.status = String::from("Diagnostics copied to clipboard.");
+                return clipboard::write(diag);
+            }
+            Message::OpenUrl(url) => {
+                if let Err(err) = wally_platform::open_external_url(&url) {
+                    self.status = format!("Unable to open browser: {err}");
                 }
             }
         }
         Task::none()
+    }
+
+    fn apply_index(&mut self, idx: usize) {
+        let Some(id) = self
+            .manifest
+            .items
+            .get(idx)
+            .map(|item| item.entry.id.clone())
+        else {
+            return;
+        };
+        self.selected_idx = idx;
+        self.warm_visible_handles();
+        if let Some(storage) = &self.storage {
+            match updater::apply_cached_photo(storage, &mut self.manifest, &self.settings, &id) {
+                Ok(msg) => self.status = msg,
+                Err(err) => self.status = format!("Failed to apply: {err}"),
+            }
+        }
+    }
+
+    fn diagnostics_summary(&self) -> String {
+        format!(
+            "Wally v{}\nOS: {}\nPhotos: {} (Favorites: {})\nTray Mode: {}\nTask Scheduler: {}\nTheme: {}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            self.manifest.items.len(),
+            self.manifest.favorite_ids.len(),
+            self.settings.background_tray_mode,
+            self.task_installed,
+            self.settings.theme_mode.label(),
+        )
+    }
+
+    fn build_github_issue_url(&self) -> String {
+        let title_prefix = match self.feedback_category {
+            FeedbackCategory::Bug => "[Bug]",
+            FeedbackCategory::Feature => "[Feature]",
+            FeedbackCategory::Question => "[Feedback]",
+        };
+        let note_clean = self.feedback_note.trim();
+        let summary = if note_clean.is_empty() {
+            String::from("Feedback from Wally desktop app")
+        } else {
+            note_clean.lines().next().unwrap_or(note_clean).to_owned()
+        };
+        let title = format!("{title_prefix} {summary}");
+        let body = format!(
+            "### Feedback ({})\n{}\n\n---\n### App Details\n```\n{}\n```",
+            self.feedback_category.label(),
+            if note_clean.is_empty() {
+                "(write details here)"
+            } else {
+                note_clean
+            },
+            self.diagnostics_summary()
+        );
+        format!(
+            "{GITHUB_REPO_URL}/issues/new?title={}&body={}",
+            percent_encode(&title),
+            percent_encode(&body)
+        )
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -576,6 +681,7 @@ impl WallyApp {
             ActivePanel::Home => self.view_home(p),
             ActivePanel::Library => self.view_library(p),
             ActivePanel::Settings => self.view_settings(p),
+            ActivePanel::Feedback => self.view_feedback(p),
             ActivePanel::About => self.view_about(p),
         };
 
@@ -613,9 +719,11 @@ impl WallyApp {
     }
 
     fn view_nav_rail(&self, p: WallyPalette) -> Element<'_, Message> {
-        let nav_item = |label: &'static str, panel: ActivePanel| {
+        let nav_item = |symbol: Symbol, label: &'static str, panel: ActivePanel| {
             let active = self.active_panel == panel;
-            let indicator = container(row![].width(Length::Fixed(3.0)).height(Length::Fixed(18.0)))
+            let icon_color = if active { p.accent } else { p.muted };
+            let text_color = if active { p.text } else { p.muted };
+            let indicator = container(row![].width(Length::Fixed(3.0)).height(Length::Fixed(22.0)))
                 .style(move |_| container::Style {
                     background: if active {
                         Some(Background::Color(p.accent))
@@ -632,15 +740,19 @@ impl WallyApp {
             button(
                 row![
                     indicator,
-                    container(text(label).size(11))
-                        .width(Length::Fill)
-                        .align_x(Alignment::Center),
+                    column![
+                        icons::view(symbol, 19.0, icon_color),
+                        text(label).size(10).color(text_color),
+                    ]
+                    .spacing(3)
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
                 ]
                 .spacing(2)
                 .align_y(Alignment::Center),
             )
             .width(Length::Fill)
-            .padding([10, 4])
+            .padding([8, 4])
             .style(rail_button_style(p, active))
             .on_press(Message::SwitchPanel(panel))
         };
@@ -655,17 +767,18 @@ impl WallyApp {
                 .width(Length::Fill)
                 .padding([6, 0])
                 .align_x(Alignment::Center),
-                nav_item("Home", ActivePanel::Home),
-                nav_item("Library", ActivePanel::Library),
+                nav_item(Symbol::Home, "Home", ActivePanel::Home),
+                nav_item(Symbol::Library, "Library", ActivePanel::Library),
                 container(row![].height(Length::Fill)).height(Length::Fill),
-                nav_item("Settings", ActivePanel::Settings),
-                nav_item("About", ActivePanel::About),
+                nav_item(Symbol::Settings, "Settings", ActivePanel::Settings),
+                nav_item(Symbol::Feedback, "Feedback", ActivePanel::Feedback),
+                nav_item(Symbol::About, "About", ActivePanel::About),
             ]
             .spacing(6)
             .padding(6)
             .align_x(Alignment::Center),
         )
-        .width(Length::Fixed(74.0))
+        .width(Length::Fixed(78.0))
         .height(Length::Fill)
         .style(move |_| container::Style {
             background: Some(Background::Color(p.rail)),
@@ -689,21 +802,26 @@ impl WallyApp {
         let header = row![
             column![
                 text(greeting).size(19).color(p.text),
-                text(format!("Today's Wallpaper · {}", self.settings.region))
-                    .size(12)
+                text("Global Bing Collection · 15-day archive")
+                    .size(11)
                     .color(p.muted),
             ]
             .spacing(2),
             container(row![].width(Length::Fill)).width(Length::Fill),
             button(
-                text(if self.updating {
-                    "Updating..."
-                } else {
-                    "Refresh"
-                })
-                .size(12)
+                row![
+                    icons::view(Symbol::Refresh, 14.0, p.text),
+                    text(if self.updating {
+                        "Syncing..."
+                    } else {
+                        "Refresh"
+                    })
+                    .size(12),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
             )
-            .padding([6, 12])
+            .padding([6, 11])
             .style(pill_button_style(p, false))
             .on_press_maybe((!self.updating).then_some(Message::TriggerUpdate)),
         ]
@@ -712,9 +830,9 @@ impl WallyApp {
         let hero: Element<'_, Message> = if let Some(item) =
             self.manifest.items.get(self.selected_idx)
         {
-            let is_pinned = self.manifest.pin_state == PinState::Pinned
-                && self.manifest.pinned_id.as_deref() == Some(item.entry.id.as_str());
             let is_active = self.manifest.active_id.as_deref() == Some(item.entry.id.as_str());
+            let is_fav = self.manifest.is_favorite(&item.entry.id);
+            let item_id = item.entry.id.clone();
 
             let img_view: Element<'_, Message> =
                 if let Some(handle) = self.cached_preview_handle(item) {
@@ -733,12 +851,7 @@ impl WallyApp {
                         .into()
                 };
 
-            let status_tag = match (is_active, is_pinned) {
-                (true, true) => " · Active · Pinned",
-                (true, false) => " · Active",
-                (false, true) => " · Pinned",
-                (false, false) => "",
-            };
+            let status_tag = if is_active { " · Active" } else { "" };
 
             card_box(
                 p,
@@ -754,24 +867,35 @@ impl WallyApp {
                     .size(11)
                     .color(p.muted),
                     row![
-                        button(text("Set Wallpaper").size(12))
-                            .padding([6, 14])
-                            .style(pill_button_style(p, true))
-                            .on_press(Message::ApplySelected),
-                        button(text(if is_pinned { "Pinned" } else { "Pin" }).size(12))
-                            .padding([6, 12])
-                            .style(pill_button_style(p, is_pinned))
-                            .on_press(Message::TogglePin),
+                        button(
+                            row![
+                                icons::view(
+                                    if is_fav {
+                                        Symbol::HeartFilled
+                                    } else {
+                                        Symbol::HeartOutline
+                                    },
+                                    14.0,
+                                    if is_fav { p.heart } else { p.text },
+                                ),
+                                text(if is_fav { "Favorited" } else { "Favorite" }).size(12),
+                            ]
+                            .spacing(6)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([6, 12])
+                        .style(pill_button_style(p, false))
+                        .on_press(Message::ToggleFavorite(item_id)),
                         container(row![].width(Length::Fill)).width(Length::Fill),
                         button(text("←").size(12))
-                            .padding([6, 10])
+                            .padding([6, 11])
                             .style(pill_button_style(p, false))
                             .on_press_maybe(
                                 (self.selected_idx + 1 < self.manifest.items.len())
                                     .then_some(Message::PrevDay),
                             ),
                         button(text("→").size(12))
-                            .padding([6, 10])
+                            .padding([6, 11])
                             .style(pill_button_style(p, false))
                             .on_press_maybe((self.selected_idx > 0).then_some(Message::NextDay)),
                     ]
@@ -787,10 +911,8 @@ impl WallyApp {
                 12.0,
                 18,
                 column![
-                    text("Ready for your first wallpaper")
-                        .size(16)
-                        .color(p.text),
-                    text("Click Refresh above to fetch Bing's daily photo.")
+                    text("Ready for your wallpapers").size(16).color(p.text),
+                    text("Click Refresh above to fetch Bing's 15-day global photos.")
                         .size(12)
                         .color(p.muted),
                 ]
@@ -801,7 +923,9 @@ impl WallyApp {
         };
 
         let recent_header = row![
-            text("Recent highlights").size(13).color(p.text),
+            text("Recent highlights (click to apply)")
+                .size(12)
+                .color(p.muted),
             container(row![].width(Length::Fill)).width(Length::Fill),
             button(text("Open Library →").size(11).color(p.accent))
                 .padding([2, 6])
@@ -810,7 +934,14 @@ impl WallyApp {
         ]
         .align_y(Alignment::Center);
 
-        let recent_indices: Vec<usize> = (0..self.manifest.items.len().min(6)).collect();
+        let recent_indices: Vec<usize> = self
+            .manifest
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| (item.entry.source != PhotoSourceId::Local).then_some(i))
+            .take(6)
+            .collect();
         let recent_grid = self.build_photo_grid(p, &recent_indices);
 
         column![header, hero, recent_header, recent_grid]
@@ -825,54 +956,63 @@ impl WallyApp {
             .items
             .iter()
             .enumerate()
-            .filter_map(|(idx, item)| match self.library_filter {
-                LibraryFilter::All => Some(idx),
-                LibraryFilter::Pinned => (self.manifest.pinned_id.as_deref()
-                    == Some(item.entry.id.as_str()))
-                .then_some(idx),
+            .filter_map(|(idx, item)| match self.library_tab {
+                LibraryTab::Themes => (item.entry.source != PhotoSourceId::Local).then_some(idx),
+                LibraryTab::Favorites => self.manifest.is_favorite(&item.entry.id).then_some(idx),
+                LibraryTab::Collections => {
+                    (item.entry.source == PhotoSourceId::Local).then_some(idx)
+                }
             })
             .collect();
 
         let header = row![
             text("Library").size(19).color(p.text),
             container(row![].width(Length::Fill)).width(Length::Fill),
-            text(format!("{} photos", visible_indices.len()))
+            text(format!("{} Items", visible_indices.len()))
                 .size(12)
                 .color(p.muted),
         ]
         .align_y(Alignment::Center);
 
-        let regions: Vec<String> = Settings::REGIONS.iter().map(|r| (*r).to_owned()).collect();
-        let filter_bar = row![
-            button(text("All").size(12))
-                .padding([5, 12])
-                .style(pill_button_style(
-                    p,
-                    self.library_filter == LibraryFilter::All
-                ))
-                .on_press(Message::SetLibraryFilter(LibraryFilter::All)),
-            button(text("Pinned").size(12))
-                .padding([5, 12])
-                .style(pill_button_style(
-                    p,
-                    self.library_filter == LibraryFilter::Pinned
-                ))
-                .on_press(Message::SetLibraryFilter(LibraryFilter::Pinned)),
+        let mut tab_bar = row![
+            tab_button(
+                p,
+                "Themes",
+                self.library_tab == LibraryTab::Themes,
+                Message::SwitchLibraryTab(LibraryTab::Themes),
+            ),
+            tab_button(
+                p,
+                "Favorites",
+                self.library_tab == LibraryTab::Favorites,
+                Message::SwitchLibraryTab(LibraryTab::Favorites),
+            ),
+            tab_button(
+                p,
+                "My collections",
+                self.library_tab == LibraryTab::Collections,
+                Message::SwitchLibraryTab(LibraryTab::Collections),
+            ),
             container(row![].width(Length::Fill)).width(Length::Fill),
-            pick_list(
-                regions,
-                Some(self.settings.region.clone()),
-                Message::RegionSelected
-            )
-            .text_size(12)
-            .width(Length::Fixed(86.0)),
-            button(text(if self.updating { "..." } else { "Fetch" }).size(12))
-                .padding([5, 10])
-                .style(pill_button_style(p, false))
-                .on_press_maybe((!self.updating).then_some(Message::TriggerUpdate)),
         ]
-        .spacing(6)
+        .spacing(10)
         .align_y(Alignment::Center);
+
+        if self.library_tab == LibraryTab::Collections {
+            tab_bar = tab_bar.push(
+                button(
+                    row![
+                        icons::view(Symbol::Plus, 13.0, Color::WHITE),
+                        text("Add").size(12),
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+                )
+                .padding([5, 10])
+                .style(pill_button_style(p, true))
+                .on_press(Message::AddCollectionPhotos),
+            );
+        }
 
         let grid_section: Element<'_, Message> = if visible_indices.is_empty() {
             card_box(
@@ -880,15 +1020,22 @@ impl WallyApp {
                 10.0,
                 18,
                 column![
-                    text(match self.library_filter {
-                        LibraryFilter::All => "No photos in Library yet.",
-                        LibraryFilter::Pinned => "No pinned photo yet.",
+                    text(match self.library_tab {
+                        LibraryTab::Themes => "No Bing themes cached yet",
+                        LibraryTab::Favorites => "No favorites yet",
+                        LibraryTab::Collections => "Your collection is empty",
                     })
                     .size(14)
                     .color(p.text),
-                    text("Fetch a Bing market or pin a favorite wallpaper from Home.")
-                        .size(11)
-                        .color(p.muted),
+                    text(match self.library_tab {
+                        LibraryTab::Themes =>
+                            "Click Refresh on Home to pull all unique global wallpapers.",
+                        LibraryTab::Favorites =>
+                            "Click the heart on any wallpaper to save it permanently.",
+                        LibraryTab::Collections => "Click '+ Add' above to add your own photos.",
+                    })
+                    .size(11)
+                    .color(p.muted),
                 ]
                 .spacing(4)
                 .align_x(Alignment::Center)
@@ -900,37 +1047,52 @@ impl WallyApp {
                 .into()
         };
 
-        let mut col = column![header, filter_bar, grid_section]
+        let mut col = column![header, tab_bar, grid_section]
             .spacing(10)
             .height(Length::Fill);
 
         if let Some(selected) = self.manifest.items.get(self.selected_idx) {
-            let is_pinned = self.manifest.pin_state == PinState::Pinned
-                && self.manifest.pinned_id.as_deref() == Some(selected.entry.id.as_str());
-            col = col.push(card_box(
-                p,
-                10.0,
-                10,
-                row![
-                    column![
-                        text(&selected.entry.title).size(13).color(p.text),
-                        text(&selected.entry.date).size(11).color(p.muted),
-                    ]
-                    .spacing(2)
-                    .width(Length::Fill),
-                    button(text("Apply").size(12))
-                        .padding([6, 12])
-                        .style(pill_button_style(p, true))
-                        .on_press(Message::ApplySelected),
-                    button(text(if is_pinned { "Unpin" } else { "Pin" }).size(12))
-                        .padding([6, 10])
-                        .style(pill_button_style(p, false))
-                        .on_press(Message::TogglePin),
+            let sel_id = selected.entry.id.clone();
+            let is_fav = self.manifest.is_favorite(&sel_id);
+            let is_local = selected.entry.source == PhotoSourceId::Local;
+            let mut action_row = row![
+                column![
+                    text(&selected.entry.title).size(13).color(p.text),
+                    text(format!(
+                        "{} · {}",
+                        selected.entry.date, selected.entry.credit
+                    ))
+                    .size(11)
+                    .color(p.muted),
                 ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-            ));
+                .spacing(2)
+                .width(Length::Fill),
+                button(icons::view(
+                    if is_fav {
+                        Symbol::HeartFilled
+                    } else {
+                        Symbol::HeartOutline
+                    },
+                    16.0,
+                    if is_fav { p.heart } else { p.text },
+                ))
+                .padding([7, 9])
+                .style(pill_button_style(p, false))
+                .on_press(Message::ToggleFavorite(sel_id.clone())),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center);
+
+            if is_local {
+                action_row = action_row.push(
+                    button(icons::view(Symbol::Trash, 15.0, p.muted))
+                        .padding([7, 9])
+                        .style(pill_button_style(p, false))
+                        .on_press(Message::RemoveCollectionPhoto(sel_id)),
+                );
+            }
+
+            col = col.push(card_box(p, 10.0, 10, action_row.into()));
         }
 
         col.into()
@@ -950,15 +1112,15 @@ impl WallyApp {
                 let thumb_el: Element<'_, Message> =
                     if let Some(handle) = self.cached_thumb_handle(item) {
                         iced_image(handle)
-                            .width(Length::Fixed(110.0))
-                            .height(Length::Fixed(64.0))
+                            .width(Length::Fixed(108.0))
+                            .height(Length::Fixed(62.0))
                             .content_fit(ContentFit::Cover)
                             .border_radius(6.0)
                             .into()
                     } else {
                         container(text(&item.entry.date).size(10).color(p.muted))
-                            .width(Length::Fixed(110.0))
-                            .height(Length::Fixed(64.0))
+                            .width(Length::Fixed(108.0))
+                            .height(Length::Fixed(62.0))
                             .align_x(Alignment::Center)
                             .align_y(Alignment::Center)
                             .into()
@@ -967,7 +1129,7 @@ impl WallyApp {
                 let card = button(thumb_el)
                     .padding(2)
                     .style(photo_tile_style(p, is_selected, is_active))
-                    .on_press(Message::SelectDay(idx));
+                    .on_press(Message::SelectAndApply(idx));
 
                 row_cards = row_cards.push(card);
             }
@@ -977,7 +1139,6 @@ impl WallyApp {
     }
 
     fn view_settings(&self, p: WallyPalette) -> Element<'_, Message> {
-        let regions: Vec<String> = Settings::REGIONS.iter().map(|r| (*r).to_owned()).collect();
         let retentions: Vec<usize> = Settings::RETENTION_PRESETS.to_vec();
         let schedule_badge = if self.task_installed {
             "Task Scheduler: Active (logon + daily, zero UAC)"
@@ -1006,16 +1167,9 @@ impl WallyApp {
                 setting_toggle_card(
                     p,
                     "Daily wallpaper refresh",
-                    "Automatically apply new photo each day",
+                    "Automatically fetch unique global Bing photos",
                     self.settings.start_at_logon,
                     Message::ToggleStartAtLogon,
-                ),
-                setting_toggle_card(
-                    p,
-                    "Skip duplicate market images",
-                    "Hide identical photos shared across markets",
-                    self.settings.deduplicate_photos,
-                    Message::ToggleDeduplicate,
                 ),
                 setting_toggle_card(
                     p,
@@ -1031,20 +1185,7 @@ impl WallyApp {
                     self.settings.background_tray_mode,
                     Message::ToggleBackgroundTray,
                 ),
-                text("Library & Storage").size(13).color(p.muted),
-                setting_picker_card(
-                    p,
-                    "Bing Market (mkt)",
-                    "Switch region to explore extra daily photos",
-                    pick_list(
-                        regions,
-                        Some(self.settings.region.clone()),
-                        Message::RegionSelected
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(110.0))
-                    .into(),
-                ),
+                text("Display & Retention").size(13).color(p.muted),
                 setting_picker_card(
                     p,
                     "Wallpaper fit mode",
@@ -1061,7 +1202,7 @@ impl WallyApp {
                 setting_picker_card(
                     p,
                     "History retention (days)",
-                    "Rolling days kept offline",
+                    "Favorites & My collections never prune",
                     pick_list(
                         retentions,
                         Some(self.settings.retention_days),
@@ -1076,6 +1217,60 @@ impl WallyApp {
             .spacing(8)
             .width(Length::Fill),
         )
+        .height(Length::Fill)
+        .into()
+    }
+
+    fn view_feedback(&self, p: WallyPalette) -> Element<'_, Message> {
+        let cat_row = FeedbackCategory::ALL
+            .into_iter()
+            .fold(row![].spacing(6), |r, cat| {
+                r.push(
+                    button(text(cat.label()).size(12))
+                        .padding([5, 10])
+                        .style(pill_button_style(p, self.feedback_category == cat))
+                        .on_press(Message::FeedbackCategorySelected(cat)),
+                )
+            });
+
+        column![
+            text("Feedback").size(19).color(p.text),
+            card_box(
+                p,
+                10.0,
+                12,
+                column![
+                    text("Privacy-First Feedback").size(13).color(p.text),
+                    text("Wally sends zero telemetry. Sending feedback opens a pre-filled GitHub issue or copies diagnostics.")
+                        .size(11)
+                        .color(p.muted),
+                ]
+                .spacing(4)
+                .into(),
+            ),
+            text("Category").size(12).color(p.muted),
+            cat_row,
+            text("Note (optional)").size(12).color(p.muted),
+            text_input(
+                "Describe an issue, feature idea, or comment...",
+                &self.feedback_note,
+            )
+            .on_input(Message::FeedbackNoteChanged)
+            .padding(8)
+            .size(13),
+            row![
+                button(text("Submit on GitHub").size(12))
+                    .padding([7, 14])
+                    .style(pill_button_style(p, true))
+                    .on_press(Message::SubmitFeedbackGitHub),
+                button(text("Copy Diagnostics").size(12))
+                    .padding([7, 12])
+                    .style(pill_button_style(p, false))
+                    .on_press(Message::CopyDiagnostics),
+            ]
+            .spacing(8),
+        ]
+        .spacing(10)
         .height(Length::Fill)
         .into()
     }
@@ -1101,8 +1296,8 @@ impl WallyApp {
                 10.0,
                 12,
                 column![
-                    text("Lightweight Daily Wallpaper").size(13).color(p.text),
-                    text("Native Rust + iced side panel designed to blend cleanly with Windows.")
+                    text("Lightweight Global Wallpapers").size(13).color(p.text),
+                    text("Collects unique global Bing photos across 15 days in pure Rust + iced.")
                         .size(11)
                         .color(p.muted),
                 ]
@@ -1122,10 +1317,13 @@ impl WallyApp {
                 .spacing(4)
                 .into(),
             ),
-            text("License: MIT · github.com/swamimishra/wally")
-                .size(11)
-                .color(p.muted),
-            text("Built by Swami Mishra with Gemini / Antigravity.")
+            row![
+                button(text("Open GitHub Repository").size(12))
+                    .padding([6, 12])
+                    .style(pill_button_style(p, false))
+                    .on_press(Message::OpenUrl(String::from(GITHUB_REPO_URL))),
+            ],
+            text("License: MIT · Built by Swami Mishra with Gemini / Antigravity.")
                 .size(11)
                 .color(p.muted),
         ]
@@ -1210,6 +1408,43 @@ fn show_window_tasks(id: window::Id) -> Task<Message> {
         window::minimize(id, false),
         window::gain_focus(id),
     ])
+}
+
+fn tab_button<'a>(
+    p: WallyPalette,
+    label: &'a str,
+    active: bool,
+    msg: Message,
+) -> Element<'a, Message> {
+    let underline =
+        container(row![].width(Length::Fixed(24.0)).height(Length::Fixed(2.5))).style(move |_| {
+            container::Style {
+                background: if active {
+                    Some(Background::Color(p.active_ring))
+                } else {
+                    None
+                },
+                border: Border {
+                    radius: 2.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        });
+    button(
+        column![
+            text(label)
+                .size(13)
+                .color(if active { p.text } else { p.muted }),
+            underline,
+        ]
+        .spacing(3)
+        .align_x(Alignment::Center),
+    )
+    .padding([4, 2])
+    .style(link_button_style(p))
+    .on_press(msg)
+    .into()
 }
 
 fn card_box<'a>(
@@ -1392,6 +1627,22 @@ fn photo_tile_style(
             ..Default::default()
         }
     }
+}
+
+fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        match *byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(*byte));
+            }
+            b' ' => out.push_str("%20"),
+            other => {
+                let _ = write!(out, "%{other:02X}");
+            }
+        }
+    }
+    out
 }
 
 fn wake_subscription_stream() -> impl iced::futures::Stream<Item = ()> {

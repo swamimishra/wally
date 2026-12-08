@@ -1,6 +1,6 @@
 //! OS integration traits and platform backends for Wally.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 use wally_core::FitMode;
@@ -174,5 +174,42 @@ pub fn system_uses_dark_theme() -> bool {
     #[cfg(not(target_os = "windows"))]
     {
         stub::stub_uses_dark_theme()
+    }
+}
+
+/// Opens an `http://` or `https://` URL in the user's default browser.
+///
+/// # Errors
+/// Returns [`PlatformError`] if the URL scheme is rejected or the OS refuses to open it.
+pub fn open_external_url(url: &str) -> Result<(), PlatformError> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err(PlatformError::InvalidPath(String::from(
+            "only http/https URLs can be opened externally",
+        )));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows::open_url(url)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        stub::open_stub_url(url)
+    }
+}
+
+/// Shows the OS multi-file picker filtered to image files (`*.jpg`, `*.jpeg`, `*.png`).
+///
+/// Returns an empty list if the user cancels the dialog.
+///
+/// # Errors
+/// Returns [`PlatformError`] if the file dialog fails to initialize.
+pub fn pick_image_files() -> Result<Vec<PathBuf>, PlatformError> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::pick_image_files_dialog()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        stub::pick_stub_image_files()
     }
 }

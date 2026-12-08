@@ -22,8 +22,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 tray-icon.workspace = true
 ureq.workspace = true
-wally-core = { version = "0.2.2", path = "../wally-core" }
-wally-platform = { version = "0.2.2", path = "../wally-platform" }
+wally-core = { path = "../wally-core" }
+wally-platform = { path = "../wally-platform" }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource.workspace = true

@@ -1,8 +1,9 @@
 //! Background `--update` pipeline: debounce/backoff, fetch, cache, resize, apply, and prune.
 
 use std::{
+    collections::HashMap,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -13,8 +14,8 @@ use ureq::{
     tls::{TlsConfig, TlsProvider},
 };
 use wally_core::{
-    BingParser, BingRequest, CacheManifest, CachedPhoto, CoreError, PhotoEntry, PhotoQuery,
-    PhotoSource, PhotoSourceId, PinState, Settings, iso_date_from_unix_secs,
+    BingParser, BingRequest, CacheManifest, CachedPhoto, CoreError, PhotoEntry, PhotoLicense,
+    PhotoQuery, PhotoSource, PhotoSourceId, PinState, Settings, iso_date_from_unix_secs,
 };
 use wally_platform::{
     PlatformError, default_lock_screen_setter, default_task_scheduler, default_wallpaper_backend,
@@ -74,15 +75,14 @@ impl BingHttpSource {
             agent: config.into(),
         }
     }
-}
 
-impl PhotoSource for BingHttpSource {
-    fn id(&self) -> PhotoSourceId {
-        PhotoSourceId::Bing
-    }
-
-    fn fetch_recent(&self, query: &PhotoQuery) -> Result<Vec<PhotoEntry>, CoreError> {
-        let url = BingRequest::archive_url(query);
+    fn fetch_page(
+        &self,
+        market: &str,
+        idx: usize,
+        target_resolution: (u32, u32),
+    ) -> Result<Vec<PhotoEntry>, CoreError> {
+        let url = BingRequest::archive_url_with_offset(market, idx, 8);
         let mut resp = self
             .agent
             .get(&url)
@@ -92,7 +92,75 @@ impl PhotoSource for BingHttpSource {
             .body_mut()
             .read_to_string()
             .map_err(|err| CoreError::Transport(err.to_string()))?;
-        BingParser::parse_response(&body, &query.region, query.target_resolution)
+        BingParser::parse_response(&body, market, target_resolution)
+    }
+
+    /// Probes all global regional Bing hubs across Bing's full 15-day window (`idx=0` & `idx=8`),
+    /// returning strictly unique photos sorted newest-first.
+    fn fetch_global_15_days(
+        &self,
+        target_resolution: (u32, u32),
+    ) -> Result<Vec<PhotoEntry>, CoreError> {
+        let mut unique: Vec<PhotoEntry> = Vec::new();
+        let mut seen_keys: HashMap<String, usize> = HashMap::new();
+        let mut any_succeeded = false;
+        let mut last_err: Option<CoreError> = None;
+
+        for market in Settings::GLOBAL_BING_MARKETS {
+            for idx in [0usize, 8usize] {
+                match self.fetch_page(market, idx, target_resolution) {
+                    Ok(page) => {
+                        any_succeeded = true;
+                        for entry in page {
+                            let key = entry.canonical_media_key();
+                            if let Some(&pos) = seen_keys.get(&key) {
+                                if unique[pos].date < entry.date {
+                                    unique[pos].date.clone_from(&entry.date);
+                                }
+                                if has_richer_title(&unique[pos].title, &entry.title) {
+                                    unique[pos].title = entry.title;
+                                    unique[pos].credit = entry.credit;
+                                    unique[pos].license = entry.license;
+                                }
+                            } else {
+                                seen_keys.insert(key, unique.len());
+                                unique.push(entry);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        last_err = Some(err);
+                    }
+                }
+            }
+        }
+
+        if !any_succeeded {
+            return Err(last_err.unwrap_or_else(|| {
+                CoreError::Transport(String::from("failed to reach any Bing market endpoint"))
+            }));
+        }
+
+        unique.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
+        Ok(unique)
+    }
+}
+
+fn has_richer_title(current: &str, candidate: &str) -> bool {
+    let cur = current.trim();
+    let cand = candidate.trim();
+    (cur.is_empty() || cur.eq_ignore_ascii_case("info"))
+        && !cand.is_empty()
+        && !cand.eq_ignore_ascii_case("info")
+}
+
+impl PhotoSource for BingHttpSource {
+    fn id(&self) -> PhotoSourceId {
+        PhotoSourceId::Bing
+    }
+
+    fn fetch_recent(&self, query: &PhotoQuery) -> Result<Vec<PhotoEntry>, CoreError> {
+        self.fetch_page(&query.region, 0, query.target_resolution)
     }
 }
 
@@ -118,27 +186,23 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     let backend = default_wallpaper_backend()?;
     let target_resolution = backend.largest_monitor_dimensions().unwrap_or((1920, 1080));
 
-    let query = PhotoQuery {
-        region: settings.region.clone(),
-        max_days: 8,
-        target_resolution,
-    };
-
     let source = BingHttpSource::new();
     let entries = match settings.source {
-        PhotoSourceId::Bing => match source.fetch_recent(&query) {
-            Ok(list) => list,
-            Err(err) => {
-                if !dry_run {
-                    manifest.record_attempt_failure(now_secs);
-                    let _ = storage.save_manifest(&manifest);
+        PhotoSourceId::Bing | PhotoSourceId::Local => {
+            match source.fetch_global_15_days(target_resolution) {
+                Ok(list) => list,
+                Err(err) => {
+                    if !dry_run {
+                        manifest.record_attempt_failure(now_secs);
+                        let _ = storage.save_manifest(&manifest);
+                    }
+                    return Err(UpdateError::Core(err));
                 }
-                return Err(UpdateError::Core(err));
             }
-        },
+        }
         PhotoSourceId::WikimediaPotd => {
             return Err(UpdateError::Core(CoreError::Transport(String::from(
-                "Wikimedia Commons POTD source is scheduled for v0.4; switch source to Bing for v0.1",
+                "Wikimedia Commons POTD source is scheduled for v0.4",
             ))));
         }
     };
@@ -146,7 +210,7 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     if dry_run {
         let newest = &entries[0];
         return Ok(Some(format!(
-            "Dry run ({} entries fetched): {} — {} [{}]",
+            "Dry run ({} unique global entries across 15 days): {} — {} [{}]",
             entries.len(),
             newest.date,
             newest.title,
@@ -159,10 +223,16 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     }
 
     for entry in &entries {
-        if settings.deduplicate_photos
-            && let Some(existing) = manifest.find_by_canonical_key(entry)
-            && existing.entry.id != entry.id
+        if let Some(existing) = manifest
+            .items
+            .iter_mut()
+            .find(|item| item.entry.canonical_media_key() == entry.canonical_media_key())
         {
+            if has_richer_title(&existing.entry.title, &entry.title) {
+                existing.entry.title = entry.title.clone();
+                existing.entry.credit = entry.credit.clone();
+                existing.entry.license = entry.license.clone();
+            }
             continue;
         }
         let cached = match ensure_cached_entry(&storage, &source.agent, entry) {
@@ -178,14 +248,10 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
 
     manifest.record_attempt_success(now_secs, &today_iso);
 
-    let preferred_id = if settings.deduplicate_photos {
-        manifest
-            .find_by_canonical_key(&entries[0])
-            .map_or_else(|| entries[0].id.clone(), |item| item.entry.id.clone())
-    } else {
-        entries[0].id.clone()
-    };
-    let mut applied_msg = String::from("Fetched wallpapers; kept pinned wallpaper.");
+    let preferred_id = manifest
+        .find_by_canonical_key(&entries[0])
+        .map_or_else(|| entries[0].id.clone(), |item| item.entry.id.clone());
+    let mut applied_msg = String::from("Updated library.");
     if manifest.should_auto_apply()
         && let Some(newest) = manifest
             .items
@@ -210,6 +276,103 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     storage.save_manifest(&manifest)?;
 
     Ok(Some(applied_msg))
+}
+
+/// Imports user-chosen local image files into "My collections" cleanly offline.
+///
+/// # Errors
+/// Returns [`UpdateError`] if reading an image, generating thumbnails, or saving fails.
+pub fn import_local_photos(
+    storage: &AppStorage,
+    manifest: &mut CacheManifest,
+    paths: &[PathBuf],
+) -> Result<usize, UpdateError> {
+    let now_secs = current_unix_secs();
+    let date_iso = iso_date_from_unix_secs(now_secs);
+    let mut imported = 0usize;
+
+    for (idx, src) in paths.iter().enumerate() {
+        let bytes = fs::read(src)?;
+        let ext = src
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| matches!(e.as_str(), "jpg" | "jpeg" | "png"))
+            .unwrap_or_else(|| String::from("jpg"));
+        let raw_stem = src
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("wallpaper");
+        let id = format!("local_{now_secs}_{idx}_{}", sanitize_filename(raw_stem));
+        let title = raw_stem.replace(['_', '-'], " ");
+
+        let full_rel = format!("cache/collections/{id}.{ext}");
+        let preview_rel = format!("cache/preview/{id}.jpg");
+        let thumb_rel = format!("cache/thumb/{id}.jpg");
+
+        storage.write_asset(&full_rel, &bytes)?;
+        let full_abs = storage.resolve(&full_rel);
+        let preview_abs = storage.resolve(&preview_rel);
+        let thumb_abs = storage.resolve(&thumb_rel);
+        generate_thumbnails(&full_abs, &preview_abs, &thumb_abs)?;
+
+        let entry = PhotoEntry {
+            id,
+            date: date_iso.clone(),
+            source: PhotoSourceId::Local,
+            title,
+            location: None,
+            credit: String::from("My collections"),
+            image_url: format!("local://{raw_stem}"),
+            license: PhotoLicense {
+                label: String::from("Personal photo"),
+                source_url: None,
+            },
+        };
+        manifest.upsert(CachedPhoto {
+            entry,
+            full_path: full_rel,
+            preview_path: Some(preview_rel),
+            thumb_path: Some(thumb_rel),
+        });
+        imported += 1;
+    }
+
+    if imported > 0 {
+        storage.save_manifest(manifest)?;
+    }
+    Ok(imported)
+}
+
+/// Removes a custom photo from "My collections" and deletes its cached assets.
+///
+/// # Errors
+/// Returns [`UpdateError`] if persisting `metadata.json` fails.
+pub fn remove_local_photo(
+    storage: &AppStorage,
+    manifest: &mut CacheManifest,
+    id: &str,
+) -> Result<(), UpdateError> {
+    if let Some(pos) = manifest.items.iter().position(|i| i.entry.id == id) {
+        let item = manifest.items.remove(pos);
+        storage.remove_if_exists(&item.full_path);
+        if let Some(p) = &item.preview_path {
+            storage.remove_if_exists(p);
+        }
+        if let Some(t) = &item.thumb_path {
+            storage.remove_if_exists(t);
+        }
+        manifest.favorite_ids.retain(|fav| fav != id);
+        if manifest.active_id.as_deref() == Some(id) {
+            manifest.active_id = None;
+        }
+        if manifest.pinned_id.as_deref() == Some(id) {
+            manifest.pinned_id = None;
+            manifest.pin_state = PinState::Auto;
+        }
+        storage.save_manifest(manifest)?;
+    }
+    Ok(())
 }
 
 /// Removes duplicate cross-market cached photos and deletes orphaned files on disk.
