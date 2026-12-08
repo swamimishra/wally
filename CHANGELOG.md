@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.2.4] - 2026-12-08
+
+### Added
+- **Windows Light & Dark Mode Sync (`Settings::theme_mode`):** Automatically adapts to Windows Settings (`AppsUseLightTheme`) on launch and live on theme change, switching both the Fluent surface palette and Windows title bar, with manual Light / Dark override in Settings.
+- **Welcoming Fluent Navigation (`Home`, `Library`, `Settings`, `About`):** Clean Bing-inspired side panel with rounded 16:9 showcase card, pure rounded tile grid (`All` & `Pinned` views + quick market selector), and Settings card switches.
+
 ## [0.2.3] - 2026-12-08
 
 ### Added

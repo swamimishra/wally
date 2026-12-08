@@ -172,6 +172,40 @@ pub enum PinState {
     Pinned,
 }
 
+/// Application color theme preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    /// Automatically follow Windows app light/dark setting (`AppsUseLightTheme`).
+    #[default]
+    System,
+    /// Always use light Fluent theme.
+    Light,
+    /// Always use dark Fluent theme.
+    Dark,
+}
+
+impl ThemePreference {
+    /// All supported theme preferences in display order.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// Human-readable label for settings UI.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "Windows default",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+}
+
+impl std::fmt::Display for ThemePreference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
 /// Persistent user configuration stored in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -193,6 +227,8 @@ pub struct Settings {
     pub background_tray_mode: bool,
     /// Automatically skip and deduplicate identical images served across different markets.
     pub deduplicate_photos: bool,
+    /// Preferred UI color theme (`System`, `Light`, or `Dark`).
+    pub theme_mode: ThemePreference,
 }
 
 impl Settings {
@@ -216,6 +252,7 @@ impl Default for Settings {
             start_at_logon: true,
             background_tray_mode: false,
             deduplicate_photos: true,
+            theme_mode: ThemePreference::System,
         }
     }
 }

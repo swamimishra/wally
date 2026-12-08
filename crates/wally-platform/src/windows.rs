@@ -1,19 +1,20 @@
 //! Windows COM (`IDesktopWallpaper`), WinRT (`LockScreen`), Task Scheduler, and Win32 mutexes.
 
-use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
+use std::{ffi::c_void, fs, os::windows::process::CommandExt, path::Path, process::Command};
 
 use wally_core::FitMode;
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RPC_E_CHANGED_MODE,
-            WAIT_OBJECT_0,
+            CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE,
+            RPC_E_CHANGED_MODE, WAIT_OBJECT_0,
         },
         System::{
             Com::{
                 CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
                 CoUninitialize,
             },
+            Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
             Threading::{
                 CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent,
                 WaitForSingleObject,
@@ -24,7 +25,7 @@ use windows::{
             DWPOS_STRETCH, DWPOS_TILE, DesktopWallpaper, IDesktopWallpaper,
         },
     },
-    core::HSTRING,
+    core::{HSTRING, w},
 };
 
 #[cfg(target_pointer_width = "64")]
@@ -433,6 +434,24 @@ pub(crate) fn signal_named_event(name: &str) -> Result<bool, PlatformError> {
     let _ = unsafe { CloseHandle(handle) };
     res.map_err(|err| PlatformError::Api(format!("SetEvent failed: {err}")))?;
     Ok(true)
+}
+
+pub(crate) fn apps_use_dark_theme() -> bool {
+    let mut apps_use_light: u32 = 1;
+    let mut byte_len: u32 = 4;
+    // SAFETY: Queries standard per-user Windows personalization DWORD into a stack `u32`.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut apps_use_light).cast::<c_void>()),
+            Some(&raw mut byte_len),
+        )
+    };
+    status == ERROR_SUCCESS && apps_use_light == 0
 }
 
 #[cfg(test)]

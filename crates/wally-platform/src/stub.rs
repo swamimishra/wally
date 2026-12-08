@@ -76,3 +76,7 @@ pub(crate) fn create_stub_wake_listener(_name: &str) -> Result<Box<dyn WakeSigna
 pub(crate) fn signal_stub_wake(_name: &str) -> Result<bool, PlatformError> {
     Ok(false)
 }
+
+pub(crate) const fn stub_uses_dark_theme() -> bool {
+    false
+}

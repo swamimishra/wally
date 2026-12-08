@@ -163,3 +163,16 @@ pub fn try_acquire_instance_lock(
         stub::acquire_stub_lock(name)
     }
 }
+
+/// Returns `true` when the OS is configured to use dark mode for applications.
+#[must_use]
+pub fn system_uses_dark_theme() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows::apps_use_dark_theme()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        stub::stub_uses_dark_theme()
+    }
+}
