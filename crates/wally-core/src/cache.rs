@@ -41,6 +41,8 @@ pub struct CacheManifest {
     pub last_success_date: Option<String>,
     /// Consecutive failed update attempts used for exponential backoff.
     pub consecutive_failures: u32,
+    /// Unix timestamp (seconds) of the last intra-day wallpaper rotation.
+    pub last_rotated_epoch_secs: Option<u64>,
     /// User-favorited wallpaper IDs protected from retention pruning.
     pub favorite_ids: Vec<String>,
     /// Cached daily photo records ordered newest-first.
@@ -165,6 +167,32 @@ impl CacheManifest {
         self.last_success_epoch_secs = Some(now_epoch_secs);
         self.last_success_date = Some(today_iso.to_owned());
         self.consecutive_failures = 0;
+    }
+
+    /// Returns `true` when `interval_hours > 0` and at least `interval_hours` hours have passed
+    /// since [`Self::last_rotated_epoch_secs`].
+    #[must_use]
+    pub fn should_rotate(&self, now_epoch_secs: u64, interval_hours: u32) -> bool {
+        if interval_hours == 0 || self.items.len() < 2 {
+            return false;
+        }
+        let interval_secs = u64::from(interval_hours) * 3_600;
+        let last = self.last_rotated_epoch_secs.unwrap_or(0);
+        now_epoch_secs.saturating_sub(last) >= interval_secs
+    }
+
+    /// Returns the next cached wallpaper ID to apply during periodic rotation.
+    #[must_use]
+    pub fn next_rotation_photo_id(&self) -> Option<String> {
+        if self.items.is_empty() {
+            return None;
+        }
+        let next_idx = self
+            .active_id
+            .as_deref()
+            .and_then(|active| self.items.iter().position(|item| item.entry.id == active))
+            .map_or(0, |idx| (idx + 1) % self.items.len());
+        self.items.get(next_idx).map(|item| item.entry.id.clone())
     }
 
     /// Returns the currently active photo record, if present in the cache.
@@ -454,5 +482,30 @@ mod tests {
 
         let ids: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
         assert_eq!(ids, vec!["new-1", "fav-1", "local-1"]);
+    }
+
+    #[test]
+    fn rotation_cycles_all_cached_photos_and_respects_interval() {
+        let mut manifest = CacheManifest::default();
+        assert!(!manifest.should_rotate(10_000, 3));
+        manifest.upsert(sample_cached("p-1", "2026-12-01"));
+        // Single item does not rotate.
+        assert!(!manifest.should_rotate(10_000, 3));
+
+        manifest.upsert(sample_cached("p-2", "2026-12-02"));
+        manifest.upsert(sample_cached("p-3", "2026-12-03"));
+        assert!(!manifest.should_rotate(10_000, 0));
+        assert!(manifest.should_rotate(20_000, 3));
+
+        // Sorted newest-first: p-3, p-2, p-1.
+        assert_eq!(manifest.next_rotation_photo_id().as_deref(), Some("p-3"));
+        manifest.active_id = Some(String::from("p-3"));
+        assert_eq!(manifest.next_rotation_photo_id().as_deref(), Some("p-2"));
+        manifest.active_id = Some(String::from("p-1"));
+        assert_eq!(manifest.next_rotation_photo_id().as_deref(), Some("p-3"));
+
+        manifest.last_rotated_epoch_secs = Some(20_000);
+        assert!(!manifest.should_rotate(20_000 + 3_500, 3));
+        assert!(manifest.should_rotate(20_000 + 3 * 3_600, 3));
     }
 }

@@ -212,6 +212,64 @@ impl std::fmt::Display for ThemePreference {
     }
 }
 
+/// Periodic offline wallpaper rotation cadence across cached photos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RotationInterval {
+    /// Apply only daily updates (no intra-day rotation).
+    #[default]
+    Daily,
+    /// Rotate cached wallpapers every hour.
+    Every1Hour,
+    /// Rotate cached wallpapers every 3 hours.
+    Every3Hours,
+    /// Rotate cached wallpapers every 6 hours.
+    Every6Hours,
+    /// Rotate cached wallpapers every 12 hours.
+    Every12Hours,
+}
+
+impl RotationInterval {
+    /// All supported rotation presets in UI display order.
+    pub const ALL: [Self; 5] = [
+        Self::Daily,
+        Self::Every1Hour,
+        Self::Every3Hours,
+        Self::Every6Hours,
+        Self::Every12Hours,
+    ];
+
+    /// Interval in hours, or `0` when intra-day rotation is disabled.
+    #[must_use]
+    pub const fn hours(self) -> u32 {
+        match self {
+            Self::Daily => 0,
+            Self::Every1Hour => 1,
+            Self::Every3Hours => 3,
+            Self::Every6Hours => 6,
+            Self::Every12Hours => 12,
+        }
+    }
+
+    /// Human-readable label for settings UI.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Daily => "Daily (Off)",
+            Self::Every1Hour => "Every 1 hour",
+            Self::Every3Hours => "Every 3 hours",
+            Self::Every6Hours => "Every 6 hours",
+            Self::Every12Hours => "Every 12 hours",
+        }
+    }
+}
+
+impl std::fmt::Display for RotationInterval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
 /// Persistent user configuration stored in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -235,6 +293,8 @@ pub struct Settings {
     pub deduplicate_photos: bool,
     /// Preferred UI color theme (`System`, `Light`, or `Dark`).
     pub theme_mode: ThemePreference,
+    /// Periodic intra-day wallpaper rotation interval (`Daily` disables rotation).
+    pub rotation_interval: RotationInterval,
 }
 
 impl Settings {
@@ -267,6 +327,7 @@ impl Default for Settings {
             background_tray_mode: false,
             deduplicate_photos: true,
             theme_mode: ThemePreference::System,
+            rotation_interval: RotationInterval::Daily,
         }
     }
 }

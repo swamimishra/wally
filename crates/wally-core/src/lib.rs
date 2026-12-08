@@ -11,7 +11,7 @@ pub mod source;
 pub use bing::{BingParser, BingRequest};
 pub use cache::{CacheManifest, CachedPhoto, PrunePlan};
 pub use model::{
-    FitMode, PhotoEntry, PhotoLicense, PhotoSourceId, PinState, Settings, ThemePreference,
-    iso_date_from_unix_secs,
+    FitMode, PhotoEntry, PhotoLicense, PhotoSourceId, PinState, RotationInterval, Settings,
+    ThemePreference, iso_date_from_unix_secs,
 };
 pub use source::{CoreError, PhotoQuery, PhotoSource};
