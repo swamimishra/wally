@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.3.2] - 2026-12-08
+
+### Changed
+- **90-Day Default Local Retention:** Raised `Settings::default().retention_days` from `30` to `90` and added explicit `90-day` on-device storage wording across Home, Settings, About, and `README.md`.
+- **Leaner Side-Panel Layout (`442px`):** Reduced window width from `484px` to `442px` with a `70px` nav rail and `106px`/`102px` tile sizing to eliminate unused right-hand margin beside the 3-column wallpaper grid.
+
 ## [0.3.1] - 2026-12-08
 
 ### Added
