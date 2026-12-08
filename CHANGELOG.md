@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.3.1] - 2026-12-08
+
+### Added
+- **Auto-rotate Wallpapers (`1h`, `3h`, `6h`, `12h`):** Added **Auto-rotate wallpapers** selector under `Settings → General` (`Daily (Off)`, `Every 1 hour`, `Every 3 hours`, `Every 6 hours`, `Every 12 hours`) backed by offline-capable Windows Task Scheduler intra-day repetition (`0 MB` idle RAM) and live tray/window checks, cycling smoothly across unique cached photos.
+- **Made with ❤️ in India Footer & About Credit:** Added a crisp footer attribution across every view alongside open-source community credits in **About** and `README.md`.
+
+### Fixed
+- **Library & Settings Scrollbar Gutter:** Switched scrollable views to a slim 5px scrollbar with dedicated `spacing(8)` gutter and adjusted grid tile width (`102x58`) so the scrollbar sits cleanly beside column 3 without overlapping wallpaper thumbnails or selection borders.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added
