@@ -218,25 +218,39 @@ impl LockScreenSetter for WindowsLockScreenSetter {
 ///
 /// Registers both a user-scoped `LogonTrigger` and daily `CalendarTrigger` with
 /// `StartWhenAvailable` so missed runs after sleep catch up automatically without UAC.
+/// When `rotation_hours > 0`, repeats every `PT{rotation_hours}H` even offline.
 #[must_use]
-pub fn build_windows_task_xml(exe_path: &Path, user_id: &str) -> String {
+pub fn build_windows_task_xml(exe_path: &Path, user_id: &str, rotation_hours: u32) -> String {
     let raw = exe_path.to_string_lossy();
     let clean = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
     let escaped_exe = escape_xml(clean);
     let escaped_user = escape_xml(user_id);
+    let start_time = if rotation_hours > 0 {
+        "2026-01-01T00:00:00"
+    } else {
+        "2026-01-01T09:00:00"
+    };
+    let repetition_block = if rotation_hours > 0 {
+        format!(
+            "\n      <Repetition>\n        <Interval>PT{rotation_hours}H</Interval>\n        <Duration>P1D</Duration>\n        <StopAtDurationEnd>false</StopAtDurationEnd>\n      </Repetition>"
+        )
+    } else {
+        String::new()
+    };
+    let require_network = if rotation_hours > 0 { "false" } else { "true" };
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Wally automatic daily wallpaper update (0 MB idle mode)</Description>
+    <Description>Wally automatic wallpaper update and rotation (0 MB idle mode)</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>
       <UserId>{escaped_user}</UserId>
     </LogonTrigger>
-    <CalendarTrigger>
-      <StartBoundary>2026-01-01T09:00:00</StartBoundary>
+    <CalendarTrigger>{repetition_block}
+      <StartBoundary>{start_time}</StartBoundary>
       <Enabled>true</Enabled>
       <ScheduleByDay>
         <DaysInterval>1</DaysInterval>
@@ -256,7 +270,7 @@ pub fn build_windows_task_xml(exe_path: &Path, user_id: &str) -> String {
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <AllowHardTerminate>true</AllowHardTerminate>
     <StartWhenAvailable>true</StartWhenAvailable>
-    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <RunOnlyIfNetworkAvailable>{require_network}</RunOnlyIfNetworkAvailable>
     <AllowStartOnDemand>true</AllowStartOnDemand>
     <Enabled>true</Enabled>
     <Hidden>true</Hidden>
@@ -310,7 +324,12 @@ fn encode_utf16_le_with_bom(text: &str) -> Vec<u8> {
 }
 
 impl TaskScheduler for WindowsTaskScheduler {
-    fn sync_schedule(&self, enabled: bool, exe_path: &Path) -> Result<(), PlatformError> {
+    fn sync_schedule(
+        &self,
+        enabled: bool,
+        exe_path: &Path,
+        rotation_hours: u32,
+    ) -> Result<(), PlatformError> {
         if !enabled {
             let output = Command::new("schtasks.exe")
                 .args(["/Delete", "/TN", TASK_NAME, "/F"])
@@ -334,7 +353,7 @@ impl TaskScheduler for WindowsTaskScheduler {
             .canonicalize()
             .map_err(|err| PlatformError::InvalidPath(err.to_string()))?;
         let user_id = current_windows_user_id()?;
-        let xml = build_windows_task_xml(&canonical, &user_id);
+        let xml = build_windows_task_xml(&canonical, &user_id, rotation_hours);
         let tmp_xml = std::env::temp_dir().join(format!("wally-task-{}.xml", std::process::id()));
         fs::write(&tmp_xml, encode_utf16_le_with_bom(&xml))
             .map_err(|err| PlatformError::Api(format!("failed to write task XML: {err}")))?;
@@ -563,12 +582,19 @@ mod tests {
     #[test]
     fn task_xml_escapes_paths_and_uses_least_privilege() {
         let path = Path::new(r"\\?\C:\Users\A & B\wally.exe");
-        let xml = build_windows_task_xml(path, r"DOM\A & B");
+        let xml = build_windows_task_xml(path, r"DOM\A & B", 0);
         assert!(xml.contains(r#""C:\Users\A &amp; B\wally.exe""#));
         assert!(xml.contains("<UserId>DOM\\A &amp; B</UserId>"));
         assert!(xml.contains("<Arguments>--update</Arguments>"));
         assert!(xml.contains("<RunLevel>LeastPrivilege</RunLevel>"));
         assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
         assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
+        assert!(xml.contains("<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>"));
+
+        let rotating_xml = build_windows_task_xml(path, r"DOM\A & B", 3);
+        assert!(rotating_xml.contains("<Interval>PT3H</Interval>"));
+        assert!(
+            rotating_xml.contains("<RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>")
+        );
     }
 }

@@ -54,9 +54,16 @@ pub trait LockScreenSetter {
 pub trait TaskScheduler {
     /// Installs/updates or removes the per-user automatic background schedule.
     ///
+    /// When `rotation_hours > 0`, registers an intra-day repetition interval (`PT{h}H`).
+    ///
     /// # Errors
     /// Returns [`PlatformError`] if task registration or removal fails.
-    fn sync_schedule(&self, enabled: bool, exe_path: &Path) -> Result<(), PlatformError>;
+    fn sync_schedule(
+        &self,
+        enabled: bool,
+        exe_path: &Path,
+        rotation_hours: u32,
+    ) -> Result<(), PlatformError>;
 
     /// Returns whether the background schedule is currently registered.
     ///

@@ -97,7 +97,10 @@ fn main() -> ExitCode {
 }
 
 fn handle_task_command(install: bool) -> ExitCode {
-    match updater::sync_task_schedule(install) {
+    let rotation_hours = storage::AppStorage::open_default()
+        .and_then(|s| s.load_settings())
+        .map_or(0, |s| s.rotation_interval.hours());
+    match updater::sync_task_schedule(install, rotation_hours) {
         Ok(msg) => {
             println!("{msg}");
             ExitCode::SUCCESS

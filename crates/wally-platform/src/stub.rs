@@ -39,7 +39,12 @@ impl LockScreenSetter for StubLockScreenSetter {
 pub struct StubTaskScheduler;
 
 impl TaskScheduler for StubTaskScheduler {
-    fn sync_schedule(&self, _enabled: bool, _exe_path: &Path) -> Result<(), PlatformError> {
+    fn sync_schedule(
+        &self,
+        _enabled: bool,
+        _exe_path: &Path,
+        _rotation_hours: u32,
+    ) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported(
             "background schedule registration is currently implemented for Windows only",
         ))

@@ -180,6 +180,10 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     let today_iso = iso_date_from_unix_secs(now_secs);
 
     if !dry_run && let Some(reason) = manifest.should_skip_update(now_secs, &today_iso, force) {
+        let rot_hours = settings.rotation_interval.hours();
+        if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
+            return rotate_next_wallpaper(&storage, &mut manifest, &settings);
+        }
         return Ok(Some(format!("Skipped update ({reason}).")));
     }
 
@@ -194,6 +198,11 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
                 Err(err) => {
                     if !dry_run {
                         manifest.record_attempt_failure(now_secs);
+                        let rot_hours = settings.rotation_interval.hours();
+                        if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
+                            let _ = storage.save_manifest(&manifest);
+                            return rotate_next_wallpaper(&storage, &mut manifest, &settings);
+                        }
                         let _ = storage.save_manifest(&manifest);
                     }
                     return Err(UpdateError::Core(err));
@@ -262,6 +271,7 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
         backend.set_wallpaper(&full_abs, settings.fit_mode)?;
         let lock_note = apply_lock_screen_if_enabled(&settings, &full_abs);
         manifest.active_id = Some(preferred_id);
+        manifest.last_rotated_epoch_secs = Some(now_secs);
         applied_msg = format!(
             "Applied '{}' ({}).{}",
             newest.entry.title, newest.entry.date, lock_note
@@ -276,6 +286,28 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     storage.save_manifest(&manifest)?;
 
     Ok(Some(applied_msg))
+}
+
+/// Rotates offline to the next cached wallpaper and stamps `last_rotated_epoch_secs`.
+///
+/// # Errors
+/// Returns [`UpdateError`] if applying the wallpaper or persisting `metadata.json` fails.
+pub fn rotate_next_wallpaper(
+    storage: &AppStorage,
+    manifest: &mut CacheManifest,
+    settings: &Settings,
+) -> Result<Option<String>, UpdateError> {
+    let Some(next_id) = manifest.next_rotation_photo_id() else {
+        return Ok(None);
+    };
+    let msg = apply_cached_photo(storage, manifest, settings, &next_id)?;
+    Ok(Some(msg))
+}
+
+/// Queries whether enough time has elapsed to rotate offline, and rotates if due.
+#[must_use]
+pub fn current_unix_epoch_secs() -> u64 {
+    current_unix_secs()
 }
 
 /// Imports user-chosen local image files into "My collections" cleanly offline.
@@ -416,6 +448,7 @@ pub fn apply_cached_photo(
     backend.set_wallpaper(&abs, settings.fit_mode)?;
     let lock_note = apply_lock_screen_if_enabled(settings, &abs);
     manifest.active_id = Some(target.entry.id.clone());
+    manifest.last_rotated_epoch_secs = Some(current_unix_secs());
     // Applying a different photo manually clears an older pin on another day.
     if manifest.pin_state == PinState::Pinned && manifest.pinned_id.as_deref() != Some(id) {
         manifest.pin_state = PinState::Auto;
@@ -427,15 +460,23 @@ pub fn apply_cached_photo(
 
 /// Registers or removes the per-user automatic background update task.
 ///
+/// When `rotation_hours > 0`, also configures intra-day Windows Task Scheduler repetition.
+///
 /// # Errors
 /// Returns [`UpdateError`] if locating the current executable or calling Task Scheduler fails.
-pub fn sync_task_schedule(enabled: bool) -> Result<String, UpdateError> {
+pub fn sync_task_schedule(enabled: bool, rotation_hours: u32) -> Result<String, UpdateError> {
     let exe_path = std::env::current_exe()?;
-    default_task_scheduler().sync_schedule(enabled, &exe_path)?;
+    default_task_scheduler().sync_schedule(enabled, &exe_path, rotation_hours)?;
     if enabled {
-        Ok(String::from(
-            "Scheduled task '\\Wally\\WallyDailyUpdate' registered (logon + daily, zero UAC).",
-        ))
+        if rotation_hours > 0 {
+            Ok(format!(
+                "Scheduled task active: rotates every {rotation_hours} hour(s) (0 MB idle)."
+            ))
+        } else {
+            Ok(String::from(
+                "Scheduled task '\\Wally\\WallyDailyUpdate' registered (logon + daily, zero UAC).",
+            ))
+        }
     } else {
         Ok(String::from(
             "Scheduled task '\\Wally\\WallyDailyUpdate' removed.",

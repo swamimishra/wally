@@ -7,15 +7,17 @@ use std::{
 };
 
 use iced::{
-    Alignment, Background, Border, Color, ContentFit, Element, Length, Point, Size, Subscription,
-    Task, Theme, clipboard, keyboard, system, theme,
+    Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Size,
+    Subscription, Task, Theme, clipboard, keyboard, system, theme,
     widget::{
         button, column, container, image as iced_image, pick_list, row, scrollable, text,
         text_input, toggler,
     },
     window,
 };
-use wally_core::{CacheManifest, CachedPhoto, FitMode, PhotoSourceId, Settings, ThemePreference};
+use wally_core::{
+    CacheManifest, CachedPhoto, FitMode, PhotoSourceId, RotationInterval, Settings, ThemePreference,
+};
 
 use crate::{
     GUI_WAKE_EVENT_NAME, icon,
@@ -251,6 +253,8 @@ enum Message {
     ThemeSelected(ThemePreference),
     FitModeSelected(FitMode),
     RetentionSelected(usize),
+    RotationSelected(RotationInterval),
+    RotationTick,
     ToggleLockScreen(bool),
     ToggleStartAtLogon(bool),
     ToggleBackgroundTray(bool),
@@ -371,6 +375,10 @@ impl WallyApp {
         ];
         if self.settings.background_tray_mode {
             subs.push(Subscription::run(tray_subscription_stream).map(Message::TrayEvent));
+        }
+        // Only spawn the lightweight 60-second check thread when intra-day rotation is enabled.
+        if self.settings.rotation_interval != RotationInterval::Daily {
+            subs.push(Subscription::run(rotation_tick_stream).map(|()| Message::RotationTick));
         }
         Subscription::batch(subs)
     }
@@ -551,10 +559,62 @@ impl WallyApp {
                     String::from("Lock screen sync disabled.")
                 };
             }
+            Message::RotationSelected(interval) => {
+                self.settings.rotation_interval = interval;
+                if interval != RotationInterval::Daily && !self.settings.start_at_logon {
+                    // Ensure Task Scheduler runs automatically even with window closed (0 MB idle).
+                    self.settings.start_at_logon = true;
+                }
+                self.persist_settings();
+                match updater::sync_task_schedule(self.settings.start_at_logon, interval.hours()) {
+                    Ok(msg) => {
+                        self.task_installed = self.settings.start_at_logon;
+                        self.status = msg;
+                    }
+                    Err(err) => {
+                        self.status = format!("Scheduler update failed: {err}");
+                    }
+                }
+            }
+            Message::RotationTick => {
+                let hours = self.settings.rotation_interval.hours();
+                if hours > 0
+                    && !self.updating
+                    && let Some(storage) = &self.storage
+                    && self
+                        .manifest
+                        .should_rotate(updater::current_unix_epoch_secs(), hours)
+                {
+                    match updater::rotate_next_wallpaper(
+                        storage,
+                        &mut self.manifest,
+                        &self.settings,
+                    ) {
+                        Ok(Some(msg)) => {
+                            if let Some(active) = &self.manifest.active_id
+                                && let Some(pos) = self
+                                    .manifest
+                                    .items
+                                    .iter()
+                                    .position(|i| &i.entry.id == active)
+                            {
+                                self.selected_idx = pos;
+                            }
+                            self.warm_visible_handles();
+                            self.status = msg;
+                        }
+                        Ok(None) => {}
+                        Err(err) => {
+                            self.status = format!("Auto-rotate failed: {err}");
+                        }
+                    }
+                }
+            }
             Message::ToggleStartAtLogon(enabled) => {
                 self.settings.start_at_logon = enabled;
                 self.persist_settings();
-                match updater::sync_task_schedule(enabled) {
+                match updater::sync_task_schedule(enabled, self.settings.rotation_interval.hours())
+                {
                     Ok(msg) => {
                         self.task_installed = enabled;
                         self.status = msg;
@@ -685,12 +745,12 @@ impl WallyApp {
             ActivePanel::About => self.view_about(p),
         };
 
-        let mut content = column![body].spacing(10).padding(14).height(Length::Fill);
+        let mut content = column![body].spacing(8).padding(14).height(Length::Fill);
         if !self.status.is_empty() {
             content = content.push(
                 container(text(&self.status).size(12).color(p.text))
                     .width(Length::Fill)
-                    .padding([8, 12])
+                    .padding([7, 12])
                     .style(move |_| container::Style {
                         background: Some(Background::Color(p.card)),
                         border: Border {
@@ -702,6 +762,7 @@ impl WallyApp {
                     }),
             );
         }
+        content = content.push(made_in_india_badge(p));
 
         row![
             self.view_nav_rail(p),
@@ -1042,9 +1103,16 @@ impl WallyApp {
                 .into(),
             )
         } else {
-            scrollable(self.build_photo_grid(p, &visible_indices))
-                .height(Length::Fill)
-                .into()
+            scrollable(
+                container(self.build_photo_grid(p, &visible_indices)).padding(Padding {
+                    right: 6.0,
+                    ..Padding::ZERO
+                }),
+            )
+            .width(Length::Fill)
+            .direction(scrollable::Direction::Vertical(slim_scrollbar()))
+            .height(Length::Fill)
+            .into()
         };
 
         let mut col = column![header, tab_bar, grid_section]
@@ -1112,15 +1180,15 @@ impl WallyApp {
                 let thumb_el: Element<'_, Message> =
                     if let Some(handle) = self.cached_thumb_handle(item) {
                         iced_image(handle)
-                            .width(Length::Fixed(108.0))
-                            .height(Length::Fixed(62.0))
+                            .width(Length::Fixed(102.0))
+                            .height(Length::Fixed(58.0))
                             .content_fit(ContentFit::Cover)
                             .border_radius(6.0)
                             .into()
                     } else {
                         container(text(&item.entry.date).size(10).color(p.muted))
-                            .width(Length::Fixed(108.0))
-                            .height(Length::Fixed(62.0))
+                            .width(Length::Fixed(102.0))
+                            .height(Length::Fixed(58.0))
                             .align_x(Alignment::Center)
                             .align_y(Alignment::Center)
                             .into()
@@ -1141,9 +1209,14 @@ impl WallyApp {
     fn view_settings(&self, p: WallyPalette) -> Element<'_, Message> {
         let retentions: Vec<usize> = Settings::RETENTION_PRESETS.to_vec();
         let schedule_badge = if self.task_installed {
-            "Task Scheduler: Active (logon + daily, zero UAC)"
+            match self.settings.rotation_interval {
+                RotationInterval::Daily => {
+                    String::from("Task Scheduler: Active (logon + daily, zero UAC)")
+                }
+                other => format!("Task Scheduler: Active ({}, 0 MB idle)", other.label()),
+            }
         } else {
-            "Task Scheduler: Off"
+            String::from("Task Scheduler: Off")
         };
 
         scrollable(
@@ -1170,6 +1243,19 @@ impl WallyApp {
                     "Automatically fetch unique global Bing photos",
                     self.settings.start_at_logon,
                     Message::ToggleStartAtLogon,
+                ),
+                setting_picker_card(
+                    p,
+                    "Auto-rotate wallpapers",
+                    "Cycle cached wallpapers offline every few hours",
+                    pick_list(
+                        RotationInterval::ALL.as_slice(),
+                        Some(self.settings.rotation_interval),
+                        Message::RotationSelected
+                    )
+                    .text_size(12)
+                    .width(Length::Fixed(128.0))
+                    .into(),
                 ),
                 setting_toggle_card(
                     p,
@@ -1215,8 +1301,13 @@ impl WallyApp {
                 text(schedule_badge).size(11).color(p.muted),
             ]
             .spacing(8)
+            .padding(Padding {
+                right: 6.0,
+                ..Padding::ZERO
+            })
             .width(Length::Fill),
         )
+        .direction(scrollable::Direction::Vertical(slim_scrollbar()))
         .height(Length::Fill)
         .into()
     }
@@ -1317,13 +1408,26 @@ impl WallyApp {
                 .spacing(4)
                 .into(),
             ),
+            card_box(
+                p,
+                10.0,
+                12,
+                column![
+                    text("Open Source & Community").size(13).color(p.text),
+                    text("Built openly in India by Swami Mishra with Gemini / Antigravity. Pull requests and issues welcome on GitHub.")
+                        .size(11)
+                        .color(p.muted),
+                ]
+                .spacing(4)
+                .into(),
+            ),
             row![
                 button(text("Open GitHub Repository").size(12))
                     .padding([6, 12])
                     .style(pill_button_style(p, false))
                     .on_press(Message::OpenUrl(String::from(GITHUB_REPO_URL))),
             ],
-            text("License: MIT · Built by Swami Mishra with Gemini / Antigravity.")
+            text("License: MIT · Made with love in India")
                 .size(11)
                 .color(p.muted),
         ]
@@ -1408,6 +1512,14 @@ fn show_window_tasks(id: window::Id) -> Task<Message> {
         window::minimize(id, false),
         window::gain_focus(id),
     ])
+}
+
+fn slim_scrollbar() -> scrollable::Scrollbar {
+    scrollable::Scrollbar::new()
+        .width(5.0)
+        .scroller_width(5.0)
+        .spacing(8.0)
+        .margin(1.0)
 }
 
 fn tab_button<'a>(
@@ -1645,6 +1757,22 @@ fn percent_encode(input: &str) -> String {
     out
 }
 
+/// Centered bottom attribution footer shown across every view.
+fn made_in_india_badge<'a>(p: WallyPalette) -> Element<'a, Message> {
+    container(
+        row![
+            text("Made with").size(11).color(p.muted),
+            icons::view(Symbol::HeartFilled, 11.0, p.heart),
+            text("in India").size(11).color(p.muted),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .align_x(Alignment::Center)
+    .into()
+}
+
 fn wake_subscription_stream() -> impl iced::futures::Stream<Item = ()> {
     use iced::futures::{StreamExt, channel::mpsc};
 
@@ -1655,6 +1783,29 @@ fn wake_subscription_stream() -> impl iced::futures::Stream<Item = ()> {
                 return;
             };
             while listener.wait_for_wake() {
+                if tx.unbounded_send(()).is_err() {
+                    break;
+                }
+            }
+        });
+
+        while let Some(()) = rx.next().await {
+            if sender.try_send(()).is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// Emits a lightweight check tick every 60 seconds for intra-day auto-rotation while the UI or tray is open.
+fn rotation_tick_stream() -> impl iced::futures::Stream<Item = ()> {
+    use iced::futures::{StreamExt, channel::mpsc};
+
+    iced::stream::channel(4, |mut sender: mpsc::Sender<()>| async move {
+        let (tx, mut rx) = mpsc::unbounded();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
                 if tx.unbounded_send(()).is_err() {
                     break;
                 }
