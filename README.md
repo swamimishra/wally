@@ -14,6 +14,7 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" />
   </a>
+  <img src="https://img.shields.io/badge/Made%20with%20%E2%9D%A4%EF%B8%8F-in%20India-FF9933.svg" alt="Made with Love in India" />
 </p>
 
 > **A crisp new photo on your desktop every day, from an app you never notice.**
@@ -82,7 +83,7 @@ cargo test --workspace
 cargo build --release -p wally-app
 
 # Build Windows Setup installer (requires Inno Setup 6)
-iscc /DAppVersion=0.2.0 installer/wally.iss
+iscc /DAppVersion=0.3.1 installer/wally.iss
 
 # CLI modes
 cargo run -p wally-app                         # Open desktop UI
@@ -96,6 +97,8 @@ cargo run -p wally-app -- --uninstall-task     # Remove scheduled task
 
 ## Built in Public & Credits
 
-Wally is built openly on GitHub by [Swami Mishra](https://github.com/swamimishra) with architecture, engineering, and code collaboration from **Gemini / Antigravity**.
+**Made with ❤️ in India** — Wally is an open-source project built transparently in public by [Swami Mishra](https://github.com/swamimishra) with architecture, engineering, and code collaboration from **Gemini / Antigravity**.
+
+Issues, feature ideas, and pull requests are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for workspace boundaries, then run the full `cargo fmt`, `clippy`, and `test` checks before opening a PR.
 
 Licensed under the [MIT License](LICENSE).

@@ -1,24 +1,33 @@
 # Contributing to Wally
 
-Thanks for helping build **Wally**! Everything here follows strict simplicity, speed, and zero-bloat budgets.
+Thank you for helping improve **Wally** — an open-source, lightweight desktop wallpaper companion **Made with ❤️ in India** and welcoming contributors everywhere!
 
-## Workspace Layout
+## Core Principles
 
-- `crates/wally-core`: Pure Rust domain logic (`PhotoSource`, `Settings`, `CacheManifest`, pruning, parsers). Keep it **100% OS-independent** and covered by deterministic unit tests (never make live network calls in unit tests).
-- `crates/wally-platform`: OS abstractions (`WallpaperBackend`, `SingleInstanceGuard`) with platform modules isolated behind `#[cfg(target_os = ...)]`.
-- `crates/wally-app`: Single binary entrypoint (`--update` CLI + `iced` UI).
+Before writing code, please keep these repository invariants in mind (see [AGENTS.md](AGENTS.md)):
 
-## Local Checks (Required Before Opening a PR)
+1. **0 MB Idle RAM by Default:** Unless the user opts into tray mode (`settings.background_tray_mode == true`), closing the window must exit cleanly and scheduled `--update` runs must finish and terminate immediately.
+2. **Offline-First Startup:** The GUI paints immediately from local `metadata.json` and pre-resized thumbnails (`cache/thumb/`, `cache/preview/`) without blocking on network requests.
+3. **Zero Bloat:** No ads, no promotional wallpapers, no unprompted browser/search changes, and no default telemetry.
+4. **Budget Gates:** Release `wally.exe` stays under `10 MB`, open-window handles stay bounded (`BoundedHandleCache`), and cache pruning always protects `active_id`, `pinned_id`, favorites, and `My collections`.
+5. **Crate Boundaries:**
+   - `wally-core`: Pure OS-independent domain logic, traits, Bing parser, and cache/rotation state.
+   - `wally-platform`: OS adapters hidden behind traits (`WallpaperBackend`, `LockScreenSetter`, `TaskScheduler`, `SingleInstanceGuard`).
+   - `wally-app`: CLI (`--update`), `iced` 0.14 desktop UI, and opt-in tray integration.
+
+## Local Setup & Mandatory Checks
 
 ```powershell
+# Format, lint, test, and verify dry-run + release budget (< 10 MB)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo run -p wally-app -- --update --dry-run
+cargo build --release -p wally-app
 ```
 
-## Engineering Guidelines
+## Pull Request Tips
 
-1. **Protect the budgets:** Changes must preserve 0 MB idle RAM in default mode, offline-first UI startup, and the `< 10 MB` stripped release binary budget.
-2. **No ads, telemetry, or browser changes:** Anti-goals are hard failures.
-3. **Conventional Commits:** Use clear prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
-4. **Small, focused PRs:** Link an open issue or roadmap milestone when possible.
+- Keep commits small, focused, and clearly documented with doc comments (`///`) on new public APIs and brief "why" comments on non-obvious behavior.
+- Add or update unit tests in `wally-core`, `wally-platform`, or `wally-app` when changing state machines or parsers.
+- Check both Windows **Light** and **Dark** themes when modifying `crates/wally-app/src/ui.rs`.
