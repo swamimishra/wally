@@ -29,7 +29,7 @@ use crate::{
 
 const MAX_PREVIEW_HANDLES: usize = 3;
 const MAX_THUMB_HANDLES: usize = 48;
-const SIDE_PANEL_WIDTH: f32 = 484.0;
+const SIDE_PANEL_WIDTH: f32 = 442.0;
 const SIDE_PANEL_HEIGHT: f32 = 690.0;
 const GITHUB_REPO_URL: &str = "https://github.com/swamimishra/wally";
 
@@ -745,7 +745,7 @@ impl WallyApp {
             ActivePanel::About => self.view_about(p),
         };
 
-        let mut content = column![body].spacing(8).padding(14).height(Length::Fill);
+        let mut content = column![body].spacing(8).padding(12).height(Length::Fill);
         if !self.status.is_empty() {
             content = content.push(
                 container(text(&self.status).size(12).color(p.text))
@@ -839,7 +839,7 @@ impl WallyApp {
             .padding(6)
             .align_x(Alignment::Center),
         )
-        .width(Length::Fixed(78.0))
+        .width(Length::Fixed(70.0))
         .height(Length::Fill)
         .style(move |_| container::Style {
             background: Some(Background::Color(p.rail)),
@@ -863,7 +863,7 @@ impl WallyApp {
         let header = row![
             column![
                 text(greeting).size(19).color(p.text),
-                text("Global Bing Collection · 15-day archive")
+                text("Global Bing archive · Keeps up to 90 days locally")
                     .size(11)
                     .color(p.muted),
             ]
@@ -1003,7 +1003,7 @@ impl WallyApp {
             .filter_map(|(i, item)| (item.entry.source != PhotoSourceId::Local).then_some(i))
             .take(6)
             .collect();
-        let recent_grid = self.build_photo_grid(p, &recent_indices);
+        let recent_grid = self.build_photo_grid(p, &recent_indices, 106.0);
 
         column![header, hero, recent_header, recent_grid]
             .spacing(10)
@@ -1104,8 +1104,8 @@ impl WallyApp {
             )
         } else {
             scrollable(
-                container(self.build_photo_grid(p, &visible_indices)).padding(Padding {
-                    right: 6.0,
+                container(self.build_photo_grid(p, &visible_indices, 102.0)).padding(Padding {
+                    right: 2.0,
                     ..Padding::ZERO
                 }),
             )
@@ -1166,7 +1166,13 @@ impl WallyApp {
         col.into()
     }
 
-    fn build_photo_grid(&self, p: WallyPalette, indices: &[usize]) -> Element<'_, Message> {
+    fn build_photo_grid(
+        &self,
+        p: WallyPalette,
+        indices: &[usize],
+        tile_width: f32,
+    ) -> Element<'_, Message> {
+        let tile_height = (tile_width * 0.5625).round();
         let mut grid = column![].spacing(8);
         for chunk in indices.chunks(3) {
             let mut row_cards = row![].spacing(8);
@@ -1180,15 +1186,15 @@ impl WallyApp {
                 let thumb_el: Element<'_, Message> =
                     if let Some(handle) = self.cached_thumb_handle(item) {
                         iced_image(handle)
-                            .width(Length::Fixed(102.0))
-                            .height(Length::Fixed(58.0))
+                            .width(Length::Fixed(tile_width))
+                            .height(Length::Fixed(tile_height))
                             .content_fit(ContentFit::Cover)
                             .border_radius(6.0)
                             .into()
                     } else {
                         container(text(&item.entry.date).size(10).color(p.muted))
-                            .width(Length::Fixed(102.0))
-                            .height(Length::Fixed(58.0))
+                            .width(Length::Fixed(tile_width))
+                            .height(Length::Fixed(tile_height))
                             .align_x(Alignment::Center)
                             .align_y(Alignment::Center)
                             .into()
@@ -1233,7 +1239,7 @@ impl WallyApp {
                         Message::ThemeSelected
                     )
                     .text_size(12)
-                    .width(Length::Fixed(128.0))
+                    .width(Length::Fixed(122.0))
                     .into(),
                 ),
                 text("General").size(13).color(p.muted),
@@ -1254,7 +1260,7 @@ impl WallyApp {
                         Message::RotationSelected
                     )
                     .text_size(12)
-                    .width(Length::Fixed(128.0))
+                    .width(Length::Fixed(122.0))
                     .into(),
                 ),
                 setting_toggle_card(
@@ -1282,27 +1288,27 @@ impl WallyApp {
                         Message::FitModeSelected
                     )
                     .text_size(12)
-                    .width(Length::Fixed(110.0))
+                    .width(Length::Fixed(104.0))
                     .into(),
                 ),
                 setting_picker_card(
                     p,
                     "History retention (days)",
-                    "Favorites & My collections never prune",
+                    "90-day wallpapers stored on your system · Favorites never prune",
                     pick_list(
                         retentions,
                         Some(self.settings.retention_days),
                         Message::RetentionSelected
                     )
                     .text_size(12)
-                    .width(Length::Fixed(110.0))
+                    .width(Length::Fixed(104.0))
                     .into(),
                 ),
                 text(schedule_badge).size(11).color(p.muted),
             ]
             .spacing(8)
             .padding(Padding {
-                right: 6.0,
+                right: 2.0,
                 ..Padding::ZERO
             })
             .width(Length::Fill),
@@ -1388,7 +1394,7 @@ impl WallyApp {
                 12,
                 column![
                     text("Lightweight Global Wallpapers").size(13).color(p.text),
-                    text("Collects unique global Bing photos across 15 days in pure Rust + iced.")
+                    text("Collects unique global Bing photos across 15 days and keeps a 90-day wallpaper archive stored on your system.")
                         .size(11)
                         .color(p.muted),
                 ]
@@ -1516,9 +1522,9 @@ fn show_window_tasks(id: window::Id) -> Task<Message> {
 
 fn slim_scrollbar() -> scrollable::Scrollbar {
     scrollable::Scrollbar::new()
-        .width(5.0)
-        .scroller_width(5.0)
-        .spacing(8.0)
+        .width(4.0)
+        .scroller_width(4.0)
+        .spacing(6.0)
         .margin(1.0)
 }
 
