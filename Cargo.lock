@@ -3014,7 +3014,7 @@ dependencies = [
 
 [[package]]
 name = "wally-app"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "clap",
  "directories",
@@ -3032,7 +3032,7 @@ dependencies = [
 
 [[package]]
 name = "wally-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "wally-platform"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "thiserror 2.0.21",
  "wally-core",

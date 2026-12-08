@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 - **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
+## [0.2.3] - 2026-12-08
+
+### Added
+- **Cross-Market Duplicate Protection (`Settings::deduplicate_photos`):** Deduplicates identical Bing images shared across different regional markets (`OHR.<PhotoSlug>`), prevents duplicate downloads during updates, cleans existing duplicate entries while protecting `active_id` and `pinned_id`, and exposes a Settings toggle.
+- **Bing-Style Navigation Rail & Card Settings UI:** Compact side panel (`468x680`) featuring a left rail (`Home`, `Settings`, `About`) and rounded Settings cards with `toggler` switches for daily refresh, duplicate skipping, lock screen sync, and tray mode.
+
+### Fixed
+- **Tray Double-Click / Left-Click Open:** Disabled `menu_on_left_click` on `TrayIconBuilder` so left-clicking and double-clicking the system tray icon immediately restore, un-minimize, and focus Wally, while right-clicking still opens the context menu.
+
 ## [0.2.2] - 2026-12-07
 
 ### Changed

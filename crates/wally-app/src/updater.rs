@@ -154,7 +154,17 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
         )));
     }
 
+    if settings.deduplicate_photos {
+        deduplicate_manifest(&storage, &mut manifest);
+    }
+
     for entry in &entries {
+        if settings.deduplicate_photos
+            && let Some(existing) = manifest.find_by_canonical_key(entry)
+            && existing.entry.id != entry.id
+        {
+            continue;
+        }
         let cached = match ensure_cached_entry(&storage, &source.agent, entry) {
             Ok(item) => item,
             Err(err) => {
@@ -168,18 +178,24 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
 
     manifest.record_attempt_success(now_secs, &today_iso);
 
-    let newest_id = entries[0].id.clone();
+    let preferred_id = if settings.deduplicate_photos {
+        manifest
+            .find_by_canonical_key(&entries[0])
+            .map_or_else(|| entries[0].id.clone(), |item| item.entry.id.clone())
+    } else {
+        entries[0].id.clone()
+    };
     let mut applied_msg = String::from("Fetched wallpapers; kept pinned wallpaper.");
     if manifest.should_auto_apply()
         && let Some(newest) = manifest
             .items
             .iter()
-            .find(|item| item.entry.id == newest_id)
+            .find(|item| item.entry.id == preferred_id)
     {
         let full_abs = storage.resolve(&newest.full_path);
         backend.set_wallpaper(&full_abs, settings.fit_mode)?;
         let lock_note = apply_lock_screen_if_enabled(&settings, &full_abs);
-        manifest.active_id = Some(newest_id);
+        manifest.active_id = Some(preferred_id);
         applied_msg = format!(
             "Applied '{}' ({}).{}",
             newest.entry.title, newest.entry.date, lock_note
@@ -194,6 +210,22 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     storage.save_manifest(&manifest)?;
 
     Ok(Some(applied_msg))
+}
+
+/// Removes duplicate cross-market cached photos and deletes orphaned files on disk.
+///
+/// Returns the number of duplicate records removed.
+pub fn deduplicate_manifest(storage: &AppStorage, manifest: &mut CacheManifest) -> usize {
+    let plan = manifest.plan_deduplicate();
+    let removed = plan.evicted_ids.len();
+    if removed == 0 {
+        return 0;
+    }
+    for rel in &plan.files_to_delete {
+        storage.remove_if_exists(rel);
+    }
+    manifest.apply_prune(&plan);
+    removed
 }
 
 /// Applies an already-cached photo directly via `WallpaperBackend` and optionally lock screen.

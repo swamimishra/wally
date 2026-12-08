@@ -54,6 +54,63 @@ pub struct PhotoEntry {
     pub license: PhotoLicense,
 }
 
+impl PhotoEntry {
+    /// Returns a canonical deduplication key stable across Bing markets and resolutions.
+    ///
+    /// For example, both `OHR.EmperorAntarctica_EN-US687..._1920x1080.jpg` and
+    /// `OHR.EmperorAntarctica_EN-IN797..._UHD.jpg` resolve to `"ohr:emperorantarctica"`.
+    #[must_use]
+    pub fn canonical_media_key(&self) -> String {
+        if let Some(slug) = extract_bing_ohr_slug(&self.image_url) {
+            return format!("ohr:{slug}");
+        }
+        format!("url:{}", self.image_url.trim().to_ascii_lowercase())
+    }
+}
+
+fn extract_bing_ohr_slug(image_url: &str) -> Option<String> {
+    let lower = image_url.to_ascii_lowercase();
+    let idx = lower.find("id=ohr.")?;
+    let rest = &lower[idx + "id=ohr.".len()..];
+    let id_part = rest.split('&').next().unwrap_or(rest);
+    let stem = id_part
+        .strip_suffix(".jpg")
+        .or_else(|| id_part.strip_suffix(".png"))
+        .or_else(|| id_part.strip_suffix(".webp"))
+        .unwrap_or(id_part);
+
+    let mut kept_parts: Vec<&str> = Vec::new();
+    for segment in stem.split('_') {
+        if !kept_parts.is_empty() && is_bing_variant_segment(segment) {
+            break;
+        }
+        kept_parts.push(segment);
+    }
+
+    let slug = kept_parts.join("_");
+    (!slug.is_empty()).then_some(slug)
+}
+
+fn is_bing_variant_segment(segment: &str) -> bool {
+    if segment == "uhd" || segment == "1920x1080" {
+        return true;
+    }
+    if let Some(digits) = segment.strip_prefix("row")
+        && !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return true;
+    }
+    let bytes = segment.as_bytes();
+    bytes.len() >= 6
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b'-'
+        && bytes[3].is_ascii_alphabetic()
+        && bytes[4].is_ascii_alphabetic()
+        && bytes[5..].iter().all(u8::is_ascii_digit)
+}
+
 /// Windows/desktop wallpaper placement style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -134,6 +191,8 @@ pub struct Settings {
     /// Opt-in background mode: keep a system tray icon alive when closing the window.
     /// When `false` (default), closing the window exits completely for 0 MB idle RAM.
     pub background_tray_mode: bool,
+    /// Automatically skip and deduplicate identical images served across different markets.
+    pub deduplicate_photos: bool,
 }
 
 impl Settings {
@@ -156,6 +215,7 @@ impl Default for Settings {
             set_lock_screen: false,
             start_at_logon: true,
             background_tray_mode: false,
+            deduplicate_photos: true,
         }
     }
 }
@@ -185,7 +245,35 @@ mod tests {
     #[test]
     fn converts_unix_epoch_to_iso_dates() {
         assert_eq!(iso_date_from_unix_secs(0), "1970-01-01");
-        // 2026-12-07T00:00:00Z = 1_796_601_600? Let's test a verified date: 2024-02-29T12:00:00Z = 1709208000.
+        // 2024-02-29T12:00:00Z = 1709208000.
         assert_eq!(iso_date_from_unix_secs(1_709_208_000), "2024-02-29");
+    }
+
+    #[test]
+    fn extracts_canonical_media_key_across_bing_markets() {
+        let mk_entry = |url: &str| PhotoEntry {
+            id: String::from("x"),
+            date: String::from("2026-12-01"),
+            source: PhotoSourceId::Bing,
+            title: String::from("Home of the emperors"),
+            location: None,
+            credit: String::from("Credit"),
+            image_url: url.to_owned(),
+            license: PhotoLicense {
+                label: String::from("Bing"),
+                source_url: None,
+            },
+        };
+
+        let us = mk_entry(
+            "https://www.bing.com/th?id=OHR.EmperorAntarctica_EN-US6872270978_1920x1080.jpg",
+        );
+        let in_uhd =
+            mk_entry("https://www.bing.com/th?id=OHR.EmperorAntarctica_EN-IN7975920153_UHD.jpg");
+        let row =
+            mk_entry("https://www.bing.com/th?id=OHR.EmperorAntarctica_ROW123456_1920x1080.jpg");
+        assert_eq!(us.canonical_media_key(), "ohr:emperorantarctica");
+        assert_eq!(us.canonical_media_key(), in_uhd.canonical_media_key());
+        assert_eq!(us.canonical_media_key(), row.canonical_media_key());
     }
 }

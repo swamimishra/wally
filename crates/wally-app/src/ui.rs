@@ -9,7 +9,7 @@ use iced::{
     Alignment, Background, Border, Color, Element, Length, Point, Size, Subscription, Task, Theme,
     keyboard,
     widget::{
-        button, checkbox, column, container, image as iced_image, pick_list, row, scrollable, text,
+        button, column, container, image as iced_image, pick_list, row, scrollable, text, toggler,
     },
     window,
 };
@@ -24,8 +24,8 @@ use crate::{
 
 const MAX_PREVIEW_HANDLES: usize = 3;
 const MAX_THUMB_HANDLES: usize = 24;
-const SIDE_PANEL_WIDTH: f32 = 440.0;
-const SIDE_PANEL_HEIGHT: f32 = 700.0;
+const SIDE_PANEL_WIDTH: f32 = 468.0;
+const SIDE_PANEL_HEIGHT: f32 = 680.0;
 
 fn side_panel_position(window_size: Size, monitor_size: Size) -> Point {
     const RIGHT_INSET: f32 = 18.0;
@@ -163,6 +163,7 @@ enum Message {
     ToggleLockScreen(bool),
     ToggleStartAtLogon(bool),
     ToggleBackgroundTray(bool),
+    ToggleDeduplicate(bool),
 }
 
 impl WallyApp {
@@ -172,10 +173,16 @@ impl WallyApp {
             .as_ref()
             .and_then(|s| s.load_settings().ok())
             .unwrap_or_default();
-        let manifest = storage
+        let mut manifest = storage
             .as_ref()
             .and_then(|s| s.load_manifest().ok())
             .unwrap_or_default();
+        if settings.deduplicate_photos
+            && let Some(store) = &storage
+            && updater::deduplicate_manifest(store, &mut manifest) > 0
+        {
+            let _ = store.save_manifest(&manifest);
+        }
         let task_installed = updater::is_task_installed();
 
         let mut tray = TrayController::new();
@@ -433,6 +440,26 @@ impl WallyApp {
                     }
                 }
             }
+            Message::ToggleDeduplicate(enabled) => {
+                self.settings.deduplicate_photos = enabled;
+                self.persist_settings();
+                if enabled && let Some(storage) = &self.storage {
+                    let removed = updater::deduplicate_manifest(storage, &mut self.manifest);
+                    self.selected_idx = self
+                        .selected_idx
+                        .min(self.manifest.items.len().saturating_sub(1));
+                    self.image_cache.clear();
+                    self.warm_visible_handles();
+                    self.persist_manifest();
+                    self.status = if removed > 0 {
+                        format!("Removed {removed} duplicate market photo(s).")
+                    } else {
+                        String::from("Duplicate market photos will be skipped automatically.")
+                    };
+                } else {
+                    self.status = String::from("Duplicate market photo skipping disabled.");
+                }
+            }
         }
         Task::none()
     }
@@ -444,9 +471,9 @@ impl WallyApp {
             ActivePanel::About => self.view_about(),
         };
 
-        let mut layout = column![self.view_header(), body].spacing(12).padding(14);
+        let mut content = column![body].spacing(10).padding(14).height(Length::Fill);
         if !self.status.is_empty() {
-            layout = layout.push(
+            content = content.push(
                 container(text(&self.status).size(12))
                     .width(Length::Fill)
                     .padding([6, 10])
@@ -462,17 +489,64 @@ impl WallyApp {
             );
         }
 
-        container(layout)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        row![
+            self.view_nav_rail(),
+            container(content).width(Length::Fill).height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 
-    fn view_header(&self) -> Element<'_, Message> {
-        row![
-            iced_image(self.logo_handle.clone())
-                .width(Length::Fixed(28.0))
-                .height(Length::Fixed(28.0)),
+    fn view_nav_rail(&self) -> Element<'_, Message> {
+        let nav_item = |label: &'static str, panel: ActivePanel| {
+            let active = self.active_panel == panel;
+            button(
+                container(text(label).size(11))
+                    .width(Length::Fill)
+                    .align_x(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([10, 4])
+            .style(nav_button_style(active))
+            .on_press(Message::SwitchPanel(panel))
+        };
+
+        container(
+            column![
+                container(
+                    iced_image(self.logo_handle.clone())
+                        .width(Length::Fixed(30.0))
+                        .height(Length::Fixed(30.0)),
+                )
+                .width(Length::Fill)
+                .padding([4, 0])
+                .align_x(Alignment::Center),
+                nav_item("Home", ActivePanel::Gallery),
+                container(row![].height(Length::Fill)).height(Length::Fill),
+                nav_item("Settings", ActivePanel::Settings),
+                nav_item("About", ActivePanel::About),
+            ]
+            .spacing(8)
+            .padding(6)
+            .align_x(Alignment::Center),
+        )
+        .width(Length::Fixed(68.0))
+        .height(Length::Fill)
+        .style(|_| container::Style {
+            background: Some(Background::Color(Color::from_rgb8(20, 23, 30))),
+            border: Border {
+                radius: 0.0.into(),
+                width: 1.0,
+                color: Color::from_rgb8(38, 43, 55),
+            },
+            ..Default::default()
+        })
+        .into()
+    }
+
+    fn view_gallery(&self) -> Element<'_, Message> {
+        let header = row![
             column![
                 text("Wally").size(17),
                 text(self.settings.source.display_name()).size(11),
@@ -480,38 +554,12 @@ impl WallyApp {
             .spacing(1),
             container(row![].width(Length::Fill)).width(Length::Fill),
             button(text(if self.updating { "..." } else { "Update" }).size(12))
-                .padding([5, 10])
+                .padding([5, 12])
                 .style(button::secondary)
                 .on_press_maybe((!self.updating).then_some(Message::TriggerUpdate)),
-            button(
-                text(if self.active_panel == ActivePanel::Settings {
-                    "Gallery"
-                } else {
-                    "Settings"
-                })
-                .size(12),
-            )
-            .padding([5, 10])
-            .style(nav_button_style(self.active_panel == ActivePanel::Settings))
-            .on_press(Message::SwitchPanel(ActivePanel::Settings)),
-            button(
-                text(if self.active_panel == ActivePanel::About {
-                    "Gallery"
-                } else {
-                    "About"
-                })
-                .size(12),
-            )
-            .padding([5, 10])
-            .style(nav_button_style(self.active_panel == ActivePanel::About))
-            .on_press(Message::SwitchPanel(ActivePanel::About)),
         ]
-        .spacing(6)
-        .align_y(Alignment::Center)
-        .into()
-    }
+        .align_y(Alignment::Center);
 
-    fn view_gallery(&self) -> Element<'_, Message> {
         let preview_section: Element<'_, Message> =
             if let Some(item) = self.manifest.items.get(self.selected_idx) {
                 let is_pinned = self.manifest.pin_state == PinState::Pinned
@@ -522,12 +570,12 @@ impl WallyApp {
                     if let Some(handle) = self.cached_preview_handle(item) {
                         iced_image(handle)
                             .width(Length::Fill)
-                            .height(Length::Fixed(226.0))
+                            .height(Length::Fixed(204.0))
                             .into()
                     } else {
                         container(text("Preview image not available offline."))
                             .width(Length::Fill)
-                            .height(Length::Fixed(226.0))
+                            .height(Length::Fixed(204.0))
                             .align_x(Alignment::Center)
                             .align_y(Alignment::Center)
                             .into()
@@ -552,12 +600,12 @@ impl WallyApp {
                             },
                             ..Default::default()
                         }),
-                    text(&item.entry.title).size(16),
+                    text(&item.entry.title).size(15),
                     text(format!(
                         "{} · {}{}",
                         item.entry.date, item.entry.credit, status_tag
                     ))
-                    .size(12)
+                    .size(11)
                     .color(Color::from_rgb8(170, 178, 192)),
                     row![
                         button(text("← Older").size(12))
@@ -587,25 +635,25 @@ impl WallyApp {
                     .spacing(6)
                     .align_y(Alignment::Center),
                 ]
-                .spacing(8)
+                .spacing(7)
                 .into()
             } else {
                 container(
                     column![
-                        text("No wallpapers downloaded yet.").size(16),
+                        text("No wallpapers downloaded yet.").size(15),
                         text("Click Update to fetch today's photo from Bing.").size(12),
                     ]
                     .spacing(6)
                     .align_x(Alignment::Center),
                 )
                 .width(Length::Fill)
-                .height(Length::Fixed(226.0))
+                .height(Length::Fixed(204.0))
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center)
                 .into()
             };
 
-        let mut grid = column![].spacing(8);
+        let mut grid = column![].spacing(6);
         for (row_idx, chunk) in self.manifest.items.chunks(3).enumerate() {
             let mut row_cards = row![].spacing(6);
             for (col_idx, item) in chunk.iter().enumerate() {
@@ -614,13 +662,13 @@ impl WallyApp {
                 let thumb_el: Element<'_, Message> =
                     if let Some(handle) = self.cached_thumb_handle(item) {
                         iced_image(handle)
-                            .width(Length::Fixed(116.0))
-                            .height(Length::Fixed(65.0))
+                            .width(Length::Fixed(104.0))
+                            .height(Length::Fixed(58.0))
                             .into()
                     } else {
                         container(text(&item.entry.date).size(10))
-                            .width(Length::Fixed(116.0))
-                            .height(Length::Fixed(65.0))
+                            .width(Length::Fixed(104.0))
+                            .height(Length::Fixed(58.0))
                             .align_x(Alignment::Center)
                             .align_y(Alignment::Center)
                             .into()
@@ -634,10 +682,10 @@ impl WallyApp {
 
                 let card = button(
                     column![thumb_el, text(marker).size(10)]
-                        .spacing(4)
+                        .spacing(3)
                         .align_x(Alignment::Center),
                 )
-                .padding(5)
+                .padding(4)
                 .style(thumb_card_style(selected))
                 .on_press(Message::SelectDay(idx));
 
@@ -646,82 +694,96 @@ impl WallyApp {
             grid = grid.push(row_cards);
         }
 
-        column![preview_section, scrollable(grid).height(Length::Fill)]
-            .spacing(10)
-            .height(Length::Fill)
-            .into()
+        column![
+            header,
+            preview_section,
+            scrollable(grid).height(Length::Fill)
+        ]
+        .spacing(10)
+        .height(Length::Fill)
+        .into()
     }
 
     fn view_settings(&self) -> Element<'_, Message> {
         let regions: Vec<String> = Settings::REGIONS.iter().map(|r| (*r).to_owned()).collect();
         let retentions: Vec<usize> = Settings::RETENTION_PRESETS.to_vec();
         let schedule_badge = if self.task_installed {
-            "Task Scheduler active (logon + daily, zero UAC)"
+            "Task Scheduler: Active (logon + daily, zero UAC)"
         } else {
-            "Task Scheduler not registered"
+            "Task Scheduler: Off"
         };
 
         scrollable(
             column![
-                text("Settings").size(18),
-                text(format!(
-                    "Source: {} (Wikimedia Commons coming in v0.4)",
-                    self.settings.source.display_name()
-                ))
-                .size(12)
-                .color(Color::from_rgb8(170, 178, 192)),
-                row![
-                    text("Region (mkt):").size(13).width(Length::Fixed(130.0)),
+                text("Settings").size(19),
+                text("General")
+                    .size(13)
+                    .color(Color::from_rgb8(190, 198, 212)),
+                setting_toggle_card(
+                    "Daily wallpaper refresh",
+                    "Automatically apply new wallpaper each day",
+                    self.settings.start_at_logon,
+                    Message::ToggleStartAtLogon,
+                ),
+                setting_toggle_card(
+                    "Skip duplicate market images",
+                    "Keep one photo when regions share an image",
+                    self.settings.deduplicate_photos,
+                    Message::ToggleDeduplicate,
+                ),
+                setting_toggle_card(
+                    "Update Windows lock screen",
+                    "Also sync lock screen on wallpaper update",
+                    self.settings.set_lock_screen,
+                    Message::ToggleLockScreen,
+                ),
+                setting_toggle_card(
+                    "Keep running in system tray",
+                    "Hide on close (Off exits for 0 MB idle RAM)",
+                    self.settings.background_tray_mode,
+                    Message::ToggleBackgroundTray,
+                ),
+                text("Feed & Storage")
+                    .size(13)
+                    .color(Color::from_rgb8(190, 198, 212)),
+                setting_picker_card(
+                    "Bing Market (mkt)",
+                    "Switch market to discover more photos",
                     pick_list(
                         regions,
                         Some(self.settings.region.clone()),
                         Message::RegionSelected
                     )
-                    .width(Length::Fill),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-                row![
-                    text("Fit mode:").size(13).width(Length::Fixed(130.0)),
+                    .width(Length::Fixed(104.0))
+                    .into(),
+                ),
+                setting_picker_card(
+                    "Wallpaper fit mode",
+                    "How images scale across your screen",
                     pick_list(
                         FitMode::ALL.as_slice(),
                         Some(self.settings.fit_mode),
                         Message::FitModeSelected
                     )
-                    .width(Length::Fill),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-                row![
-                    text("Keep history (days):")
-                        .size(13)
-                        .width(Length::Fixed(130.0)),
+                    .width(Length::Fixed(104.0))
+                    .into(),
+                ),
+                setting_picker_card(
+                    "History retention (days)",
+                    "Rolling cache days kept on disk",
                     pick_list(
                         retentions,
                         Some(self.settings.retention_days),
                         Message::RetentionSelected
                     )
-                    .width(Length::Fill),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-                checkbox(self.settings.set_lock_screen)
-                    .label("Also update Windows lock screen image")
-                    .on_toggle(Message::ToggleLockScreen),
-                checkbox(self.settings.start_at_logon)
-                    .label("Run automatic updates at logon & daily")
-                    .on_toggle(Message::ToggleStartAtLogon),
+                    .width(Length::Fixed(104.0))
+                    .into(),
+                ),
                 text(schedule_badge)
                     .size(11)
-                    .color(Color::from_rgb8(150, 158, 174)),
-                checkbox(self.settings.background_tray_mode)
-                    .label("Keep icon in system tray when closing")
-                    .on_toggle(Message::ToggleBackgroundTray),
-                text("Unchecked exits completely on close (0 MB idle RAM).")
-                    .size(11)
-                    .color(Color::from_rgb8(150, 158, 174)),
+                    .color(Color::from_rgb8(145, 154, 170)),
             ]
-            .spacing(12)
+            .spacing(8)
             .width(Length::Fill),
         )
         .height(Length::Fill)
@@ -742,10 +804,32 @@ impl WallyApp {
             ]
             .spacing(10)
             .align_y(Alignment::Center),
-            text("A lightweight, zero-bloat daily wallpaper app written in Rust + iced.").size(13),
-            text("Zero ads, zero telemetry, zero browser or search modifications.").size(12),
-            text("License: MIT · github.com/swamimishra/wally").size(12),
-            text("Built by Swami Mishra with Gemini / Antigravity.").size(12),
+            setting_card(
+                column![
+                    text("Lightweight Daily Wallpaper").size(13),
+                    text("Pure Rust + iced with 0 MB idle memory by default.")
+                        .size(11)
+                        .color(Color::from_rgb8(160, 168, 184)),
+                ]
+                .spacing(3)
+                .into(),
+            ),
+            setting_card(
+                column![
+                    text("Zero Bloat Guarantee").size(13),
+                    text("Zero ads, zero telemetry, zero browser or search changes.")
+                        .size(11)
+                        .color(Color::from_rgb8(160, 168, 184)),
+                ]
+                .spacing(3)
+                .into(),
+            ),
+            text("License: MIT · github.com/swamimishra/wally")
+                .size(11)
+                .color(Color::from_rgb8(150, 158, 174)),
+            text("Built by Swami Mishra with Gemini / Antigravity.")
+                .size(11)
+                .color(Color::from_rgb8(150, 158, 174)),
         ]
         .spacing(10)
         .height(Length::Fill)
@@ -810,17 +894,9 @@ impl WallyApp {
 
     fn restore_and_focus_window(&self) -> Task<Message> {
         if let Some(id) = self.window_id {
-            return Task::batch([
-                window::set_mode(id, window::Mode::Windowed),
-                window::gain_focus(id),
-            ]);
+            return show_window_tasks(id);
         }
-        window::oldest().and_then(|id| {
-            Task::batch([
-                window::set_mode(id, window::Mode::Windowed),
-                window::gain_focus(id),
-            ])
-        })
+        window::oldest().and_then(show_window_tasks)
     }
 
     fn persist_manifest(&self) {
@@ -830,11 +906,100 @@ impl WallyApp {
     }
 }
 
-fn nav_button_style(active: bool) -> fn(&Theme, button::Status) -> button::Style {
-    if active {
-        button::primary
-    } else {
-        button::secondary
+fn show_window_tasks(id: window::Id) -> Task<Message> {
+    Task::batch([
+        window::set_mode(id, window::Mode::Windowed),
+        window::minimize(id, false),
+        window::gain_focus(id),
+    ])
+}
+
+fn setting_card<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    container(content)
+        .width(Length::Fill)
+        .padding([10, 12])
+        .style(|_| container::Style {
+            background: Some(Background::Color(Color::from_rgb8(30, 35, 45))),
+            border: Border {
+                radius: 8.0.into(),
+                width: 1.0,
+                color: Color::from_rgb8(48, 56, 72),
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn setting_toggle_card<'a>(
+    title: &'a str,
+    subtitle: &'a str,
+    value: bool,
+    on_toggle: fn(bool) -> Message,
+) -> Element<'a, Message> {
+    setting_card(
+        row![
+            column![
+                text(title).size(13),
+                text(subtitle)
+                    .size(11)
+                    .color(Color::from_rgb8(155, 164, 180)),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            toggler(value).size(18).on_toggle(on_toggle),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into(),
+    )
+}
+
+fn setting_picker_card<'a>(
+    title: &'a str,
+    subtitle: &'a str,
+    picker: Element<'a, Message>,
+) -> Element<'a, Message> {
+    setting_card(
+        row![
+            column![
+                text(title).size(13),
+                text(subtitle)
+                    .size(11)
+                    .color(Color::from_rgb8(155, 164, 180)),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            picker,
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into(),
+    )
+}
+
+fn nav_button_style(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        if active {
+            let mut st = button::primary(theme, status);
+            st.border.radius = 8.0.into();
+            st
+        } else {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(if hovered {
+                    Color::from_rgb8(34, 40, 52)
+                } else {
+                    Color::TRANSPARENT
+                })),
+                text_color: Color::from_rgb8(195, 204, 218),
+                border: Border {
+                    radius: 8.0.into(),
+                    width: 0.0,
+                    color: Color::TRANSPARENT,
+                },
+                ..Default::default()
+            }
+        }
     }
 }
 

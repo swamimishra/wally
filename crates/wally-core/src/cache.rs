@@ -136,6 +136,84 @@ impl CacheManifest {
         self.items.iter().find(|item| item.entry.id == id)
     }
 
+    /// Finds an existing cached photo representing the same underlying media across markets.
+    #[must_use]
+    pub fn find_by_canonical_key(&self, entry: &PhotoEntry) -> Option<&CachedPhoto> {
+        let target_key = entry.canonical_media_key();
+        self.items
+            .iter()
+            .find(|item| item.entry.canonical_media_key() == target_key)
+    }
+
+    /// Plans removal of duplicate cached entries sharing a canonical media key across markets.
+    ///
+    /// Keeps active/pinned entries first, otherwise retains the newest cached entry per photo.
+    #[must_use]
+    pub fn plan_deduplicate(&self) -> PrunePlan {
+        let mut protected: HashSet<&str> = HashSet::new();
+        if let Some(active) = self.active_id.as_deref() {
+            protected.insert(active);
+        }
+        if let Some(pinned) = self.pinned_id.as_deref() {
+            protected.insert(pinned);
+        }
+
+        let mut seen_keys: HashSet<String> = self
+            .items
+            .iter()
+            .filter(|item| protected.contains(item.entry.id.as_str()))
+            .map(|item| item.entry.canonical_media_key())
+            .collect();
+
+        let mut evicted_set: HashSet<&str> = HashSet::new();
+        for item in &self.items {
+            if protected.contains(item.entry.id.as_str()) {
+                continue;
+            }
+            if !seen_keys.insert(item.entry.canonical_media_key()) {
+                evicted_set.insert(item.entry.id.as_str());
+            }
+        }
+
+        let mut kept_paths: HashSet<&str> = HashSet::new();
+        for item in &self.items {
+            if !evicted_set.contains(item.entry.id.as_str()) {
+                kept_paths.insert(item.full_path.as_str());
+                if let Some(p) = item.preview_path.as_deref() {
+                    kept_paths.insert(p);
+                }
+                if let Some(t) = item.thumb_path.as_deref() {
+                    kept_paths.insert(t);
+                }
+            }
+        }
+
+        let mut evicted_ids = Vec::new();
+        let mut files_to_delete = Vec::new();
+        for item in &self.items {
+            if evicted_set.contains(item.entry.id.as_str()) {
+                evicted_ids.push(item.entry.id.clone());
+                for path in [
+                    Some(item.full_path.as_str()),
+                    item.preview_path.as_deref(),
+                    item.thumb_path.as_deref(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if !kept_paths.contains(path) {
+                        files_to_delete.push(path.to_owned());
+                    }
+                }
+            }
+        }
+
+        PrunePlan {
+            evicted_ids,
+            files_to_delete,
+        }
+    }
+
     /// Computes which cache entries exceed `retention_days` while protecting active & pinned IDs.
     #[must_use]
     pub fn plan_prune(&self, retention_days: usize) -> PrunePlan {
@@ -281,5 +359,48 @@ mod tests {
             manifest.should_skip_update(101_000 + 1_900, "2026-12-08", false),
             None
         );
+    }
+
+    #[test]
+    fn deduplicate_removes_cross_market_duplicates_while_protecting_active_and_pinned() {
+        let mk_bing = |id: &str, date: &str, url: &str| {
+            let mut item = sample_cached(id, date);
+            item.entry.image_url = url.to_owned();
+            item
+        };
+
+        let mut manifest = CacheManifest {
+            active_id: Some(String::from("20261130_en-IN")),
+            items: Vec::new(),
+            ..CacheManifest::default()
+        };
+        // Penguin appears on both 2026-12-01 (en-US) and 2026-11-30 (en-IN, active).
+        manifest.upsert(mk_bing(
+            "20261201_en-US",
+            "2026-12-01",
+            "https://www.bing.com/th?id=OHR.EmperorAntarctica_EN-US6872270978_1920x1080.jpg",
+        ));
+        manifest.upsert(mk_bing(
+            "20261130_en-IN",
+            "2026-11-30",
+            "https://www.bing.com/th?id=OHR.EmperorAntarctica_EN-IN7975920153_1920x1080.jpg",
+        ));
+        // Valletta appears twice without either being active; keep newest (2026-12-02).
+        manifest.upsert(mk_bing(
+            "20261202_en-US",
+            "2026-12-02",
+            "https://www.bing.com/th?id=OHR.ValettaSunrise_EN-US6993641480_1920x1080.jpg",
+        ));
+        manifest.upsert(mk_bing(
+            "20261201_en-IN",
+            "2026-12-01",
+            "https://www.bing.com/th?id=OHR.ValettaSunrise_EN-IN8479375270_1920x1080.jpg",
+        ));
+
+        let plan = manifest.plan_deduplicate();
+        assert_eq!(plan.evicted_ids, vec!["20261201_en-US", "20261201_en-IN"]);
+        manifest.apply_prune(&plan);
+        let remaining: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(remaining, vec!["20261202_en-US", "20261130_en-IN"]);
     }
 }
