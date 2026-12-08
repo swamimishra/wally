@@ -51,7 +51,7 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 | **Open-window RAM** | `< 60 MB` | Pre-generated thumbnails + `BoundedHandleCache` in `iced` |
 | **Window open time** | `< 300 ms` | Offline-first startup from local `metadata.json` |
 | **Background `--update`** | `< 200 ms` local overhead | Named mutex + debounce/exponential backoff + atomic writes |
-| **Disk cache** | ~30 days (configurable) | Rolling pruning that always protects active & pinned photos |
+| **Disk cache** | Up to 90 days (stored locally) | Rolling retention (15–90 days, default 90) always protecting active, pinned & favorite photos |
 
 *(Every push & PR verifies both `wally.exe` and `Wally-Setup.exe` stay `< 10 MB` in GitHub Actions.)*
 

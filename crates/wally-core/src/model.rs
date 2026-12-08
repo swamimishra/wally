@@ -321,7 +321,7 @@ impl Default for Settings {
             source: PhotoSourceId::Bing,
             region: String::from("en-US"),
             fit_mode: FitMode::Fill,
-            retention_days: 30,
+            retention_days: 90,
             set_lock_screen: false,
             start_at_logon: true,
             background_tray_mode: false,
