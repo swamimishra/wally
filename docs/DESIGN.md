@@ -34,7 +34,7 @@ One Rust executable (`wally.exe`) built with `#![cfg_attr(not(debug_assertions),
 ### A. Background Mode (`wally.exe --update`)
 - Triggered by Windows Task Scheduler (per-user, *Run only when user is logged on*, lowest privileges).
 - Guards against concurrent runs with a named mutex (`Local\wally-update`).
-- Queries the active `PhotoSource` (`Bing` in v0.1; `Wikimedia Commons POTD` in v0.4) and selects resolution using largest monitor dimensions.
+- Queries the active `PhotoSource` (`Bing` in v0.1; `Wikimedia Commons POTD` in v0.5) and selects resolution using largest monitor dimensions.
 - Downloads full-resolution image if uncached, generates lightweight preview/thumbnail assets, and updates `metadata.json` atomically (`temp + rename`).
 - Unless **Pinned**, calls `IDesktopWallpaper::SetWallpaper(None, abs_path)` and `SetPosition(...)` for the selected fit mode.
 - Prunes cached days older than `retention_days` while **always protecting the currently active and pinned entries**, then exits (`0 MB` idle).
@@ -51,8 +51,8 @@ One Rust executable (`wally.exe`) built with `#![cfg_attr(not(debug_assertions),
 | Source | Phase | Notes |
 | :--- | :--- | :--- |
 | **Bing Daily Feed** (`HPImageArchive.aspx`) | **v0.1 (Dev / Personal First)** | Capped at `n = 8` (`idx=0..7`), rich metadata, `_UHD.jpg` support. Dev/personal use only due to Microsoft asset terms. |
-| **Wikimedia Commons POTD** | **v0.4 (Public Release Default)** | No API key required, open licenses with full TASL attribution + aspect-ratio/resolution filter. |
-| **NASA APOD** | **v0.4+ (Optional)** | Mostly US public domain (`media_type == "image"` + `copyright` field checks). |
+| **Wikimedia Commons POTD** | **v0.5 (Public Release Default)** | No API key required, open licenses with full TASL attribution + aspect-ratio/resolution filter. |
+| **NASA APOD** | **v0.5+ (Optional)** | Mostly US public domain (`media_type == "image"` + `copyright` field checks). |
 
 ---
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+- **v0.5:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
+
+## [0.4.0] - 2026-12-12
+
 ### Added
 - **macOS and Linux support:** Real `wally-platform` backends replace the old stubs. macOS sets every desktop through System Events and schedules `wally --update` with a per-user launchd agent. Linux sets the wallpaper through the running desktop (GNOME/Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway, or `feh`), schedules updates with a systemd user timer, and syncs the lock screen on GNOME. Single-instance locks and the "bring window to front" signal use a lock file and a Unix socket.
 - **Downloads for every OS:** Tagging a version now publishes a macOS universal `.dmg` and `.zip` (Wally.app), a Linux `.deb` and `.tar.gz`, the Windows installer, portable `.exe` and `.zip`, and one `SHA256SUMS.txt` for all of them. Pull requests that change the release setup test-build every package without publishing.
@@ -21,9 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Slow networks:** the 18 Bing metadata requests now run in parallel, image downloads get their own 120 s limit (metadata stays at 12 s, connect at 8 s), progress is saved after every photo, and the scheduled task's time limit is raised from 2 to 15 minutes.
 - **Damaged `settings.json` / `metadata.json`:** instead of failing every update (or being silently overwritten by the UI), a damaged file is renamed to `<name>.corrupt-<time>`, defaults are used, and the app tells you it recovered.
 - Cache file names now sanitize the photo date as well as the id.
-
-### Planned
-- **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 
 ## [0.3.2] - 2026-12-08
 
