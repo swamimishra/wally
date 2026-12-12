@@ -28,7 +28,13 @@ Download **`Wally-Setup-<version>-x86_64.exe`** from [GitHub Releases](https://g
 
 ## Install on macOS or Linux (new)
 
-Wally now runs on macOS and Linux too. Until download packages are published, build it from source with Rust 1.89 or newer:
+Every release on [GitHub Releases](https://github.com/swamimishra/wally/releases) includes:
+
+- **macOS (Apple Silicon and Intel):** `Wally-<version>-macos-universal.dmg` (drag Wally to Applications) or `Wally-macos-universal.zip`. The app isn't notarized yet, so the first time, right-click Wally and choose **Open**.
+- **Linux (x86_64):** `wally_<version>_amd64.deb` for Debian and Ubuntu (`sudo apt install ./wally_<version>_amd64.deb`), or `wally-linux-x86_64.tar.gz` with the `wally` binary, a `.desktop` file and an icon.
+- **`SHA256SUMS.txt`** to check any download.
+
+Or build it from source with Rust 1.89 or newer:
 
 ```bash
 git clone https://github.com/swamimishra/wally && cd wally
