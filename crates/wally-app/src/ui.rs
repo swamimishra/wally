@@ -1,16 +1,19 @@
 //! Offline-first `iced` 0.14 desktop UI: adaptive Windows Light/Dark Fluent side panel.
 
 use std::{
+    borrow::Borrow,
     collections::{HashMap, VecDeque},
     fmt::Write as _,
     path::{Path, PathBuf},
 };
 
 use iced::{
-    Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Size,
-    Subscription, Task, Theme, clipboard, keyboard, system, theme,
+    Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Shadow,
+    Size, Subscription, Task, Theme, clipboard, keyboard,
+    overlay::menu,
+    system, theme,
     widget::{
-        button, column, container, image as iced_image, pick_list, row, scrollable, text,
+        button, column, container, image as iced_image, pick_list, row, scrollable, stack, text,
         text_input, toggler,
     },
     window,
@@ -158,6 +161,19 @@ struct WallyPalette {
     heart: Color,
     subtle_btn: Color,
     subtle_btn_hover: Color,
+    /// Fill of dropdowns and text boxes (Windows 11 "control fill").
+    control: Color,
+    control_hover: Color,
+    control_pressed: Color,
+    /// Thin outline of dropdowns, text boxes and the off toggle track.
+    control_border: Color,
+    /// Background of an open dropdown list and its hovered row.
+    menu: Color,
+    menu_hover: Color,
+    /// Outline and knob of a toggle that is off.
+    toggle_off: Color,
+    /// Scrollbar thumb.
+    scroller: Color,
 }
 
 impl WallyPalette {
@@ -176,6 +192,14 @@ impl WallyPalette {
                 heart: Color::from_rgb8(244, 96, 122),
                 subtle_btn: Color::from_rgb8(49, 53, 64),
                 subtle_btn_hover: Color::from_rgb8(60, 66, 80),
+                control: Color::from_rgb8(53, 57, 66),
+                control_hover: Color::from_rgb8(61, 65, 76),
+                control_pressed: Color::from_rgb8(47, 50, 58),
+                control_border: Color::from_rgb8(78, 84, 98),
+                menu: Color::from_rgb8(44, 47, 56),
+                menu_hover: Color::from_rgb8(60, 64, 76),
+                toggle_off: Color::from_rgb8(196, 201, 210),
+                scroller: Color::from_rgb8(98, 105, 120),
             }
         } else {
             Self {
@@ -191,6 +215,14 @@ impl WallyPalette {
                 heart: Color::from_rgb8(212, 48, 78),
                 subtle_btn: Color::WHITE,
                 subtle_btn_hover: Color::from_rgb8(239, 243, 249),
+                control: Color::from_rgb8(251, 251, 252),
+                control_hover: Color::from_rgb8(245, 246, 248),
+                control_pressed: Color::from_rgb8(240, 241, 244),
+                control_border: Color::from_rgb8(210, 214, 221),
+                menu: Color::WHITE,
+                menu_hover: Color::from_rgb8(241, 243, 247),
+                toggle_off: Color::from_rgb8(112, 116, 124),
+                scroller: Color::from_rgb8(186, 191, 200),
             }
         }
     }
@@ -275,6 +307,10 @@ struct WallyApp {
     /// Set by `--screenshots DIR`: capture each main screen into DIR, then exit.
     screenshot_dir: Option<PathBuf>,
     screenshots_started: bool,
+    /// Whether a Settings dropdown is open.
+    picker_open: bool,
+    /// Flipped when Settings scrolls while a dropdown is open, to close it (see `view_settings`).
+    settings_scroll_flip: bool,
 }
 
 /// Screens captured by `--screenshots`, in order: (file name, panel, dark theme).
@@ -289,6 +325,10 @@ const SCREENSHOTS: [(&str, ActivePanel, bool); 5] = [
 #[derive(Debug, Clone)]
 enum Message {
     NoOp,
+    /// A Settings dropdown opened or closed (tracked so scrolling can close it).
+    PickerOpened,
+    PickerClosed,
+    SettingsScrolled,
     ShowWindow,
     WindowOpened(window::Id),
     CloseRequested(window::Id),
@@ -410,6 +450,8 @@ impl WallyApp {
             logo_handle: icon::ui_handle(),
             screenshot_dir,
             screenshots_started: false,
+            picker_open: false,
+            settings_scroll_flip: false,
         };
         app.warm_visible_handles();
 
@@ -474,6 +516,14 @@ impl WallyApp {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::NoOp => {}
+            Message::PickerOpened => self.picker_open = true,
+            Message::PickerClosed => self.picker_open = false,
+            Message::SettingsScrolled => {
+                if self.picker_open {
+                    self.picker_open = false;
+                    self.settings_scroll_flip = !self.settings_scroll_flip;
+                }
+            }
             Message::ShowWindow => return self.restore_and_focus_window(),
             Message::WindowOpened(id) => {
                 self.window_id = Some(id);
@@ -1309,6 +1359,7 @@ impl WallyApp {
             )
             .width(Length::Fill)
             .direction(scrollable::Direction::Vertical(slim_scrollbar()))
+            .style(slim_scrollbar_style(p))
             .height(Length::Fill)
             .into()
         };
@@ -1433,28 +1484,32 @@ impl WallyApp {
             PhotoSourceId::Local => PhotoSourceId::Bing,
             other => other,
         };
-        let rotation_options: Element<'_, Message> =
+        // `None` rather than an empty column: an empty child still gets the column's spacing,
+        // which left a double gap between cards.
+        let rotation_options: Option<Element<'_, Message>> =
             if self.settings.rotation_interval == RotationInterval::Daily {
-                column![].into()
+                None
             } else {
-                column![
-                    setting_toggle_card(
-                        p,
-                        tr("settings.rotate_fav"),
-                        tr("settings.rotate_fav_hint"),
-                        self.settings.rotate_favorites_only,
-                        Message::ToggleRotateFavorites,
-                    ),
-                    setting_toggle_card(
-                        p,
-                        tr("settings.shuffle"),
-                        tr("settings.shuffle_hint"),
-                        self.settings.shuffle_rotation,
-                        Message::ToggleShuffleRotation,
-                    ),
-                ]
-                .spacing(8)
-                .into()
+                Some(
+                    column![
+                        setting_toggle_card(
+                            p,
+                            tr("settings.rotate_fav"),
+                            tr("settings.rotate_fav_hint"),
+                            self.settings.rotate_favorites_only,
+                            Message::ToggleRotateFavorites,
+                        ),
+                        setting_toggle_card(
+                            p,
+                            tr("settings.shuffle"),
+                            tr("settings.shuffle_hint"),
+                            self.settings.shuffle_rotation,
+                            Message::ToggleShuffleRotation,
+                        ),
+                    ]
+                    .spacing(8)
+                    .into(),
+                )
             };
         let fill_hint = match primary {
             PhotoSourceId::WikimediaPotd => tr("settings.fill_hint_wikimedia"),
@@ -1463,8 +1518,8 @@ impl WallyApp {
         };
         let uses_nasa =
             primary == PhotoSourceId::NasaApod || self.settings.fill_library_from_all_sources;
-        let nasa_key: Element<'_, Message> = if uses_nasa {
-            card_box(
+        let nasa_key: Option<Element<'_, Message>> = if uses_nasa {
+            Some(card_box(
                 p,
                 10.0,
                 10,
@@ -1474,45 +1529,42 @@ impl WallyApp {
                     text_input("DEMO_KEY", &self.settings.nasa_api_key)
                         .on_input(Message::NasaKeyChanged)
                         .size(12)
-                        .padding(6),
+                        .padding([6, 10])
+                        .style(fluent_text_input_style(p)),
                 ]
                 .spacing(4)
                 .into(),
-            )
+            ))
         } else {
-            column![].into()
+            None
         };
 
-        scrollable(
-            column![
-                text(tr("nav.settings")).size(19).color(p.text),
-                text(tr("settings.photos")).size(13).color(p.muted),
-                setting_picker_card(
+        let list = column![
+            text(tr("nav.settings")).size(19).color(p.text),
+            text(tr("settings.photos")).size(13).color(p.muted),
+            setting_picker_card(
+                p,
+                tr("settings.source"),
+                tr("settings.source_hint"),
+                fluent_picker(
                     p,
-                    tr("settings.source"),
-                    tr("settings.source_hint"),
-                    pick_list(
-                        shown(&PhotoSourceId::ONLINE),
-                        Some(Shown(primary)),
-                        |choice| Message::SourceSelected(choice.0)
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(150.0))
-                    .into(),
+                    shown(&PhotoSourceId::ONLINE),
+                    Some(Shown(primary)),
+                    |choice| Message::SourceSelected(choice.0)
                 ),
-                setting_picker_card(
+            ),
+            setting_picker_card(
+                p,
+                tr("settings.market"),
+                tr("settings.market_hint"),
+                fluent_picker(
                     p,
-                    tr("settings.market"),
-                    tr("settings.market_hint"),
-                    pick_list(
-                        shown(&BingMarket::all()),
-                        Some(Shown(BingMarket::from_code(&self.settings.region))),
-                        |choice| Message::MarketSelected(choice.0)
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(150.0))
-                    .into(),
+                    shown(&BingMarket::all()),
+                    Some(Shown(BingMarket::from_code(&self.settings.region))),
+                    |choice| Message::MarketSelected(choice.0)
                 ),
+            ),
+            with_optional(
                 setting_toggle_card(
                     p,
                     tr("settings.fill"),
@@ -1521,108 +1573,113 @@ impl WallyApp {
                     Message::ToggleFillAllSources,
                 ),
                 nasa_key,
-                text(tr("settings.appearance")).size(13).color(p.muted),
-                setting_picker_card(
+            ),
+            text(tr("settings.appearance")).size(13).color(p.muted),
+            setting_picker_card(
+                p,
+                tr("settings.theme"),
+                tr(THEME_HINT),
+                fluent_picker(
                     p,
-                    tr("settings.theme"),
-                    tr(THEME_HINT),
-                    pick_list(
-                        shown(&ThemePreference::ALL),
-                        Some(Shown(self.settings.theme_mode)),
-                        |choice| Message::ThemeSelected(choice.0)
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(122.0))
-                    .into(),
+                    shown(&ThemePreference::ALL),
+                    Some(Shown(self.settings.theme_mode)),
+                    |choice| Message::ThemeSelected(choice.0)
                 ),
-                setting_picker_card(
+            ),
+            setting_picker_card(
+                p,
+                tr("settings.language"),
+                tr("settings.language_hint"),
+                fluent_picker(
                     p,
-                    tr("settings.language"),
-                    tr("settings.language_hint"),
-                    pick_list(
-                        shown(&Language::ALL),
-                        Some(Shown(Language::from_code(&self.settings.language))),
-                        |choice| Message::LanguageSelected(choice.0)
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(122.0))
-                    .into(),
+                    shown(&Language::ALL),
+                    Some(Shown(Language::from_code(&self.settings.language))),
+                    |choice| Message::LanguageSelected(choice.0)
                 ),
-                text(tr("settings.general")).size(13).color(p.muted),
-                setting_toggle_card(
-                    p,
-                    tr("settings.daily"),
-                    tr("settings.daily_hint"),
-                    self.settings.start_at_logon,
-                    Message::ToggleStartAtLogon,
-                ),
+            ),
+            text(tr("settings.general")).size(13).color(p.muted),
+            setting_toggle_card(
+                p,
+                tr("settings.daily"),
+                tr("settings.daily_hint"),
+                self.settings.start_at_logon,
+                Message::ToggleStartAtLogon,
+            ),
+            with_optional(
                 setting_picker_card(
                     p,
                     tr("settings.rotate"),
                     tr("settings.rotate_hint"),
-                    pick_list(
+                    fluent_picker(
+                        p,
                         shown(&RotationInterval::ALL),
                         Some(Shown(self.settings.rotation_interval)),
                         |choice| Message::RotationSelected(choice.0)
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(122.0))
-                    .into(),
+                    ),
                 ),
                 rotation_options,
-                setting_toggle_card(
+            ),
+            setting_toggle_card(
+                p,
+                tr(LOCK_SCREEN_LABEL),
+                tr("settings.lock_hint"),
+                self.settings.set_lock_screen,
+                Message::ToggleLockScreen,
+            ),
+            setting_toggle_card(
+                p,
+                tr("settings.tray"),
+                tr("settings.tray_hint"),
+                self.settings.background_tray_mode,
+                Message::ToggleBackgroundTray,
+            ),
+            text(tr("settings.display")).size(13).color(p.muted),
+            setting_picker_card(
+                p,
+                tr("settings.fit"),
+                tr("settings.fit_hint"),
+                fluent_picker(
                     p,
-                    tr(LOCK_SCREEN_LABEL),
-                    tr("settings.lock_hint"),
-                    self.settings.set_lock_screen,
-                    Message::ToggleLockScreen,
+                    shown(&FitMode::ALL),
+                    Some(Shown(self.settings.fit_mode)),
+                    |choice| Message::FitModeSelected(choice.0)
                 ),
-                setting_toggle_card(
+            ),
+            setting_picker_card(
+                p,
+                tr("settings.keep"),
+                tr("settings.keep_hint"),
+                fluent_picker(
                     p,
-                    tr("settings.tray"),
-                    tr("settings.tray_hint"),
-                    self.settings.background_tray_mode,
-                    Message::ToggleBackgroundTray,
+                    retentions,
+                    Some(self.settings.retention_days),
+                    Message::RetentionSelected
                 ),
-                text(tr("settings.display")).size(13).color(p.muted),
-                setting_picker_card(
-                    p,
-                    tr("settings.fit"),
-                    tr("settings.fit_hint"),
-                    pick_list(
-                        shown(&FitMode::ALL),
-                        Some(Shown(self.settings.fit_mode)),
-                        |choice| Message::FitModeSelected(choice.0)
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(104.0))
-                    .into(),
-                ),
-                setting_picker_card(
-                    p,
-                    tr("settings.keep"),
-                    tr("settings.keep_hint"),
-                    pick_list(
-                        retentions,
-                        Some(self.settings.retention_days),
-                        Message::RetentionSelected
-                    )
-                    .text_size(12)
-                    .width(Length::Fixed(104.0))
-                    .into(),
-                ),
-                text(schedule_badge).size(11).color(p.muted),
-            ]
-            .spacing(8)
-            .padding(Padding {
-                right: 2.0,
-                ..Padding::ZERO
-            })
-            .width(Length::Fill),
-        )
-        .direction(scrollable::Direction::Vertical(slim_scrollbar()))
-        .height(Length::Fill)
-        .into()
+            ),
+            text(schedule_badge).size(11).color(p.muted),
+        ]
+        .spacing(8)
+        .padding(Padding {
+            right: 2.0,
+            ..Padding::ZERO
+        })
+        .width(Length::Fill);
+        // Windows closes an open dropdown when you scroll. iced has no call for that, so a scroll
+        // while one is open flips an extra wrapper around the list. That gives its widgets fresh
+        // state and closes the dropdown, instead of leaving its list floating over the header.
+        // (A `container` would not do: it shares its content's state.)
+        let list: Element<'_, Message> = if self.settings_scroll_flip {
+            column![list].into()
+        } else {
+            list.into()
+        };
+
+        scrollable(list)
+            .direction(scrollable::Direction::Vertical(slim_scrollbar()))
+            .style(slim_scrollbar_style(p))
+            .on_scroll(|_| Message::SettingsScrolled)
+            .height(Length::Fill)
+            .into()
     }
 
     fn view_feedback(&self, p: WallyPalette) -> Element<'_, Message> {
@@ -1655,7 +1712,8 @@ impl WallyApp {
             text(tr("feedback.note")).size(12).color(p.muted),
             text_input(tr("feedback.note_placeholder"), &self.feedback_note,)
                 .on_input(Message::FeedbackNoteChanged)
-                .padding(8)
+                .padding([8, 10])
+                .style(fluent_text_input_style(p))
                 .size(13),
             row![
                 button(text(tr("feedback.submit")).size(12))
@@ -1906,7 +1964,10 @@ fn setting_toggle_card<'a>(
             ]
             .spacing(2)
             .width(Length::Fill),
-            toggler(value).size(18).on_toggle(on_toggle),
+            toggler(value)
+                .size(20)
+                .on_toggle(on_toggle)
+                .style(fluent_toggle_style(p)),
         ]
         .spacing(10)
         .align_y(Alignment::Center)
@@ -1937,6 +1998,204 @@ fn setting_picker_card<'a>(
         .align_y(Alignment::Center)
         .into(),
     )
+}
+
+/// Every dropdown on the Settings screen has this width, so they line up in one column.
+const PICKER_WIDTH: f32 = 150.0;
+
+/// `first`, with `extra` under it when there is one. Unlike an empty placeholder, a missing
+/// `extra` adds no spacing.
+fn with_optional<'a>(
+    first: Element<'a, Message>,
+    extra: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    match extra {
+        Some(extra) => column![first, extra].spacing(8).into(),
+        None => first,
+    }
+}
+
+/// A dropdown in the Windows 11 (Fluent) style: a light control with a thin outline, a small
+/// chevron, and a rounded outlined list. The chevron is drawn as a vector on
+/// top of the list so it looks the same on every system font.
+fn fluent_picker<'a, T, L, V>(
+    p: WallyPalette,
+    options: L,
+    selected: Option<V>,
+    on_select: impl Fn(T) -> Message + 'a,
+) -> Element<'a, Message>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    L: Borrow<[T]> + 'a,
+    V: Borrow<T> + 'a,
+{
+    let list = pick_list(options, selected, on_select)
+        .text_size(12)
+        .padding(Padding {
+            top: 7.0,
+            bottom: 7.0,
+            left: 11.0,
+            right: 30.0,
+        })
+        .width(Length::Fill)
+        .handle(pick_list::Handle::None)
+        .on_open(Message::PickerOpened)
+        .on_close(Message::PickerClosed)
+        .style(fluent_picker_style(p))
+        .menu_style(fluent_menu_style(p));
+    // The chevron layer reports no mouse interaction, so clicks fall through to the list.
+    let chevron = container(icons::view(Symbol::ChevronDown, 12.0, p.muted))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Alignment::End)
+        .align_y(Alignment::Center)
+        .padding(Padding {
+            right: 11.0,
+            ..Padding::ZERO
+        });
+    stack![list, chevron]
+        .width(Length::Fixed(PICKER_WIDTH))
+        .into()
+}
+
+fn fluent_picker_style(p: WallyPalette) -> impl Fn(&Theme, pick_list::Status) -> pick_list::Style {
+    move |_theme, status| {
+        let (background, border_color) = match status {
+            pick_list::Status::Active => (p.control, p.control_border),
+            pick_list::Status::Hovered => (p.control_hover, p.control_border),
+            pick_list::Status::Opened { .. } => (p.control_pressed, p.accent),
+        };
+        pick_list::Style {
+            text_color: p.text,
+            placeholder_color: p.muted,
+            handle_color: p.muted,
+            background: Background::Color(background),
+            border: Border {
+                radius: 5.0.into(),
+                width: 1.0,
+                color: border_color,
+            },
+        }
+    }
+}
+
+fn fluent_menu_style(p: WallyPalette) -> impl Fn(&Theme) -> menu::Style {
+    move |_theme| menu::Style {
+        background: Background::Color(p.menu),
+        border: Border {
+            radius: 7.0.into(),
+            width: 1.0,
+            color: p.control_border,
+        },
+        text_color: p.text,
+        // Windows highlights the row under the pointer with a quiet tint, not a solid accent bar.
+        selected_text_color: p.text,
+        selected_background: Background::Color(p.menu_hover),
+        // No drop shadow: tiny-skia redraws a blurred shadow in patches, which left dim bands
+        // across long lists. A clear outline reads as a floating list just as well.
+        shadow: Shadow::default(),
+    }
+}
+
+/// Windows 11 toggle: off is an outlined track with a dark knob; on is an accent track with a
+/// white knob.
+fn fluent_toggle_style(p: WallyPalette) -> impl Fn(&Theme, toggler::Status) -> toggler::Style {
+    move |_theme, status| {
+        let (on, hovered, disabled) = match status {
+            toggler::Status::Active { is_toggled } => (is_toggled, false, false),
+            toggler::Status::Hovered { is_toggled } => (is_toggled, true, false),
+            toggler::Status::Disabled { is_toggled } => (is_toggled, false, true),
+        };
+        let accent = if hovered {
+            darken(p.accent, 0.92)
+        } else {
+            p.accent
+        };
+        let (background, border_width, border_color, knob) = if on {
+            (accent, 0.0, Color::TRANSPARENT, Color::WHITE)
+        } else {
+            let track = if hovered { p.control_hover } else { p.control };
+            (track, 1.0, p.toggle_off, p.toggle_off)
+        };
+        let fade = |c: Color| {
+            if disabled {
+                Color { a: c.a * 0.45, ..c }
+            } else {
+                c
+            }
+        };
+        toggler::Style {
+            background: Background::Color(fade(background)),
+            background_border_width: border_width,
+            background_border_color: fade(border_color),
+            foreground: Background::Color(fade(knob)),
+            foreground_border_width: 0.0,
+            foreground_border_color: Color::TRANSPARENT,
+            text_color: None,
+            border_radius: None,
+            padding_ratio: 0.25,
+        }
+    }
+}
+
+/// Windows 11 text box: light fill, thin outline, accent outline while typing.
+fn fluent_text_input_style(
+    p: WallyPalette,
+) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+    move |_theme, status| {
+        let (background, border_color) = match status {
+            text_input::Status::Active | text_input::Status::Disabled => {
+                (p.control, p.control_border)
+            }
+            text_input::Status::Hovered => (p.control_hover, p.control_border),
+            text_input::Status::Focused { .. } => (p.card, p.accent),
+        };
+        text_input::Style {
+            background: Background::Color(background),
+            border: Border {
+                radius: 5.0.into(),
+                width: 1.0,
+                color: border_color,
+            },
+            icon: p.muted,
+            placeholder: p.muted,
+            value: p.text,
+            selection: Color {
+                a: 0.30,
+                ..p.accent
+            },
+        }
+    }
+}
+
+/// A neutral grey scrollbar thumb instead of the theme's blue-grey one.
+fn slim_scrollbar_style(
+    p: WallyPalette,
+) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
+    move |theme, status| {
+        let mut style = scrollable::default(theme, status);
+        let dragging = matches!(status, scrollable::Status::Dragged { .. });
+        for rail in [&mut style.vertical_rail, &mut style.horizontal_rail] {
+            rail.background = None;
+            rail.border = Border::default();
+            rail.scroller.background =
+                Background::Color(if dragging { p.muted } else { p.scroller });
+            rail.scroller.border = Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            };
+        }
+        style
+    }
+}
+
+fn darken(c: Color, factor: f32) -> Color {
+    Color {
+        r: (c.r * factor).max(0.0),
+        g: (c.g * factor).max(0.0),
+        b: (c.b * factor).max(0.0),
+        a: c.a,
+    }
 }
 
 fn rail_button_style(
