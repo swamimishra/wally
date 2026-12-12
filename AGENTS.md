@@ -38,6 +38,7 @@ docs/                # ARCHITECTURE.md, DESIGN.md, MACOS_LINUX.md, screenshots/
 | Download, apply and rotate (`run_update`, `rotate_next_wallpaper`) | `crates/wally-app/src/updater.rs` |
 | Desktop UI screens, messages, `BoundedHandleCache` | `crates/wally-app/src/ui.rs` |
 | Tray icon and menu | `crates/wally-app/src/tray.rs` |
+| Translations (`tr`, `trf`, `long_date`, `Language`) and the language files | `crates/wally-app/src/i18n.rs`, `crates/wally-app/locales/*.json` |
 | `settings.json` and `metadata.json` on disk (atomic writes, repair of corrupt files) | `crates/wally-app/src/storage.rs` |
 
 User data lives in the per-user local data folder from the `directories` crate (`ProjectDirs::from("", "", "wally")`), for example `%LOCALAPPDATA%\wally\data` on Windows.
@@ -84,6 +85,7 @@ On Linux, install `libssl-dev` and `pkg-config` first (`sudo apt-get install -y 
 - Add `///` doc comments on public items and a short "why" comment on anything non-obvious.
 - Add or update unit tests when you change parsers, cache rules or rotation.
 - Check both the light and dark themes when you change `ui.rs`.
+- Never put user-facing text straight in the UI code. Add a key to `crates/wally-app/locales/en.json` and the same key to every other language file, then use `tr("key")` or `trf("key", &[&value])`. A test fails if any language is missing a key or a `{0}` placeholder. Command-line output stays in English.
 - Update [FEATURES.md](FEATURES.md), [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md) in the same pull request as any change people can see.
 - `main` is protected: changes go in through pull requests, and the CI checks must pass before merging.
 

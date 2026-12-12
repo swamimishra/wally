@@ -31,6 +31,7 @@
 - **Your lock screen too.** Optionally use the same photo on the lock screen (Windows, and GNOME on Linux).
 - **Stays out of your way.** Wally does its job and closes, so it uses no memory while you work. You can keep a small icon near the clock instead if you prefer.
 - **Light and dark look.** The app follows your system's light or dark setting.
+- **In your language.** English, Spanish, French, German, Portuguese, Hindi, Japanese or Simplified Chinese. Wally picks your computer's language by default.
 - **Credits every photographer.** Each photo keeps its author and licence.
 - **Works on Windows, macOS and Linux.** Small, quick downloads.
 
