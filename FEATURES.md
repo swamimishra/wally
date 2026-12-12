@@ -16,6 +16,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.3** and
 | Add your own pictures | ✅ |
 | Switch to another saved photo every 1, 3, 6 or 12 hours, even offline | ✅ |
 | Rotate through only your favourites, in order or shuffled | ✅ |
+| Pause wallpaper changes, and hide photos you don't want to see again | ✅ |
 | The same photo on your lock screen | ✅ Windows · ✅ GNOME, KDE Plasma, Cinnamon on Linux · macOS uses your desktop picture |
 | No memory used while you work, or a small icon near the clock if you prefer | ✅ |
 | Light and dark look that follows your system | ✅ |
@@ -49,6 +50,7 @@ flowchart LR
     APPLY --> A2[Lock screen sync ✅]
     APPLY --> A3[Auto-rotate 1h to 12h ✅]
     APPLY --> A5[Shuffle favorites ✅]
+    APPLY --> A6[Pause changes ✅]
     APPLY --> A4[macOS and Linux 🟡]
 
     W --> BG[Background and system]
@@ -63,6 +65,7 @@ flowchart LR
     LIB --> L3[My collections import ✅]
     LIB --> L4[Keep 15 to 200 photos ✅]
     LIB --> L5[Written-out dates ✅]
+    LIB --> L6[Hide and unhide photos ✅]
 
     W --> UI[Desktop app]
     UI --> U1[Home, Library, Settings, About ✅]
@@ -113,7 +116,8 @@ flowchart LR
 | :--- | :---: | :--- |
 | Headless `--update` that exits | ✅ | 0 MB idle by default; `--dry-run` and `--force` flags. |
 | Zero-UAC scheduled task | ✅ | Per-user logon + daily trigger, `--install-task` / `--uninstall-task`. |
-| Opt-in system tray | ✅ | Open, Update Today's Photo, Next Cached Photo, About Today's Photo, Quit (`wally-app/src/tray.rs`). |
+| Opt-in system tray | ✅ | Open, Update Today's Photo, Next Cached Photo, About Today's Photo, Pause Wallpaper Changes (a check mark while paused), Quit (`wally-app/src/tray.rs`). |
+| Pause wallpaper changes | ✅ | `Settings::pause_changes`: the daily update still fills the library but doesn't set the wallpaper, and rotation doesn't run. Setting a photo by hand still works. |
 | Single instance, debounce and retry backoff | ✅ | Named mutexes; a second launch focuses the running window. The first update after an upgrade, or after sources or markets are added, runs at once (also when the app opens) so the library fills straight away. |
 
 ## Library and cache
@@ -122,6 +126,7 @@ flowchart LR
 | :--- | :---: | :--- |
 | Offline-first startup | ✅ | Paints from `metadata.json` and pre-sized thumbnails; never waits on the network. |
 | Favorites | ✅ | Favorited photos are protected from pruning and can be the only photos auto-rotate uses. |
+| Hide photos | ✅ | `CacheManifest::hide` moves a photo, and its copies from other Bing markets, from `items` to `hidden` in `metadata.json`, dropping it from favorites, the pin and the wallpaper. Its files stay so **Unhide** can bring it back. Updates never download or set a hidden photo again (`wally-core/src/cache.rs`, `wally-app/src/updater.rs`). |
 | My collections | ✅ | Import your own JPG/PNG files with the file picker, and remove them. |
 | Photos to keep | ✅ | 15, 30, 60, 90 or 200 online photos (default 90); oldest go first, and active, pinned and favorite photos are kept. |
 | Written-out dates | ✅ | "Saturday, 12 December 2026" everywhere in the app, in the chosen language (`i18n::long_date`). |
@@ -130,7 +135,7 @@ flowchart LR
 
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
-| Side-panel UI | ✅ | Pure Rust `iced` with the `tiny-skia` renderer: Home, Library (Themes, Favorites, My collections), Settings, Feedback, About. |
+| Side-panel UI | ✅ | Pure Rust `iced` with the `tiny-skia` renderer: Home, Library (Themes, Favorites, My collections, and Hidden once something is hidden), Settings, Feedback, About. |
 | Light / dark theme | ✅ | Follows the system setting, with a manual override. |
 | Windows 11 style controls | ✅ | Settings dropdowns, switches, text boxes and the scrollbar follow Windows 11's look in both themes: light controls with a thin border, accent colour only for what is on or selected. An open dropdown closes when the panel scrolls (`wally-app/src/ui.rs`, `fluent_picker`). |
 | Languages | ✅ | English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese, from JSON files in `crates/wally-app/locales/` (`wally-app/src/i18n.rs`). Settings → **Language** defaults to the computer's language (via `sys-locale`), falling back to English. Translations other than English are machine-made. The tray menu switches language on the next start; the command line stays in English. |
