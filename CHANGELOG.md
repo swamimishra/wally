@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Automatic releases:** merging a version change into `main` now builds every download and publishes the GitHub Release by itself, with the notes from this changelog.
 - **Wallpaper portal on Linux:** when the desktop's own tool fails, or on a desktop Wally doesn't know, it asks the desktop's standard wallpaper portal. Inside Flatpak it uses only the portal, so the Flatpak build can now change the wallpaper.
 - **Lock screen on more Linux desktops:** KDE Plasma and Cinnamon join GNOME.
 - **Fit modes on macOS:** Fill, Fit, Stretch, Center and Span now look different, through macOS's own wallpaper call, with no permission prompt.

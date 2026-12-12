@@ -13,6 +13,19 @@ on:
       - "installer/**"
   # Lets you test-build every package from the Actions tab without publishing.
   workflow_dispatch:
+  # Called by auto-release.yml when the version in Cargo.toml changes on main. With a tag,
+  # it builds every package, then creates that tag and publishes the release.
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to create and publish, e.g. v0.5.1
+        type: string
+        required: true
+      notes:
+        description: Release notes (this version's CHANGELOG.md section)
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -266,4 +279,17 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          files: release-assets/*
+
+      # From auto-release.yml: creates the tag on the commit that was built and publishes the
+      # release with the CHANGELOG notes.
+      - name: Publish GitHub Release (automatic)
+        if: github.ref_type != 'tag' && inputs.tag != ''
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Wally ${{ inputs.tag }}
+          body: ${{ inputs.notes }}
+          generate_release_notes: ${{ inputs.notes == '' }}
           files: release-assets/*

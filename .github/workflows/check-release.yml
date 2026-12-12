@@ -1,0 +1,105 @@
+name: Check release
+
+# Downloads a published release from GitHub's Releases page, checks the files against
+# SHA256SUMS.txt, installs them on real macOS and Linux machines, and runs them: a real
+# update that downloads today's photo and sets it as the wallpaper, read back from the system.
+# Runs after each automatic release, and by hand from the Actions tab for any tag.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to check, e.g. v0.5.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Published macOS download
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download and check the files
+        run: |
+          set -euo pipefail
+          mkdir -p dl out && cd dl
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'Wally-macos-universal.zip' -p 'SHA256SUMS.txt'
+          grep ' Wally-macos-universal.zip$' SHA256SUMS.txt | shasum -a 256 -c -
+          ditto -x -k Wally-macos-universal.zip .
+          file Wally.app/Contents/MacOS/wally
+
+      - name: Run the published app
+        run: |
+          set -euo pipefail
+          W=dl/Wally.app/Contents/MacOS/wally
+          "$W" --version | tee /dev/stderr | grep -q " ${TAG#v}$"
+          "$W" --update --dry-run
+          "$W" --update --force
+          sleep 3
+          got=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.desktopImageURLForScreen($.NSScreen.mainScreen).path.js')
+          echo "system wallpaper: $got"
+          case "$got" in
+            *[Ww]ally*) echo "::notice title=Published macOS ${TAG}::update set the wallpaper to $got" ;;
+            *) echo "::error title=Published macOS ${TAG}::wallpaper is not a Wally photo ($got)"; exit 1 ;;
+          esac
+          screencapture -x out/published-macos.png || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check-release-macos
+          path: out/
+          if-no-files-found: ignore
+
+  linux:
+    name: Published Linux download (XFCE)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download, check and install the .deb
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb x11-xserver-utils xfdesktop4 xfwm4 xfce4-panel xfconf dbus-x11 imagemagick
+          mkdir -p dl out && cd dl
+          ver="${TAG#v}"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "wally_${ver}_amd64.deb" -p 'SHA256SUMS.txt'
+          grep " wally_${ver}_amd64.deb$" SHA256SUMS.txt | sha256sum -c -
+          sudo apt-get install -y "./wally_${ver}_amd64.deb"
+          wally --version | grep -q " $ver$"
+
+      - name: Run the published app in a desktop
+        run: |
+          set -euo pipefail
+          wally --update --dry-run
+          cat > "$RUNNER_TEMP/run.sh" <<'SH'
+          set -eu
+          export XDG_CURRENT_DESKTOP=XFCE
+          xfwm4 >/dev/null 2>&1 & xfdesktop >/dev/null 2>&1 & xfce4-panel >/dev/null 2>&1 &
+          sleep 6
+          wally --update --force
+          sleep 3
+          import -window root out/published-linux.png
+          xfconf-query -c xfce4-desktop -l -v | grep last-image | head -4
+          xfconf-query -c xfce4-desktop -l -v | grep last-image | grep -qi wally
+          SH
+          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash "$RUNNER_TEMP/run.sh"
+          echo "::notice title=Published Linux ${TAG}::installed the .deb and a real update set the XFCE wallpaper"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check-release-linux
+          path: out/
+          if-no-files-found: ignore
