@@ -10,6 +10,16 @@ Files that turn a Wally release into packages for app stores and package manager
 | `homebrew/` | Homebrew cask (`brew install --cask ...`) | Ready, not submitted |
 | `flatpak/` | Flatpak manifest and AppStream metadata | Ready to build and test, not yet submitted to Flathub |
 
+## How releases are published
+
+Releases publish themselves. When a pull request that raises `version` in the root `Cargo.toml` is merged into `main`, `.github/workflows/auto-release.yml` checks whether the tag `v<version>` exists. If it doesn't, it builds every download with `release.yml`, creates the tag on that commit, and publishes the GitHub Release with that version's section of `CHANGELOG.md` as the notes. If the tag already exists, nothing happens, so a version is only ever released once. It runs entirely inside GitHub Actions with the workflow's own token.
+
+To release a new version:
+
+1. Move the `## [Unreleased]` notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading.
+2. Raise `version` in `Cargo.toml` to `x.y.z`.
+3. Merge the pull request. The release appears on GitHub's Releases page once the builds finish.
+
 ## How the files are filled in
 
 The winget, Homebrew and Flatpak files are templates with `__VERSION__` and `__SHA256_...__` placeholders. When a release is built, `.github/workflows/release.yml` runs `render-manifests.sh` with the new downloads and uploads the filled-in files as the **install-manifests** artifact on that workflow run. Nothing is sent anywhere automatically.
