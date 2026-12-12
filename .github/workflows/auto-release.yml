@@ -1,0 +1,80 @@
+name: Auto release
+
+# Publishes a GitHub Release by itself when the version in Cargo.toml changes on main.
+# It reads the version, and if there is no tag for it yet, builds every download (release.yml),
+# then creates the tag vX.Y.Z and publishes the release with that version's CHANGELOG.md notes.
+# If the tag already exists, it does nothing. Everything runs with the workflow's own token.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Is this a new version?
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      notes: ${{ steps.version.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version and look for its tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+          if ! printf '%s' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "::error::could not read a version from Cargo.toml ($ver)"
+            exit 1
+          fi
+          tag="v$ver"
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::notice title=Auto release::$tag already exists, nothing to publish"
+            exit 0
+          fi
+          # This version's section of CHANGELOG.md, without its heading.
+          notes=$(awk -v v="$ver" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md | sed -e '/./,$!d')
+          if [ -z "$notes" ]; then
+            echo "::warning::CHANGELOG.md has no section for $ver; GitHub will write the notes"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<WALLY_NOTES_END"
+            printf '%s\n' "$notes"
+            echo "WALLY_NOTES_END"
+          } >> "$GITHUB_OUTPUT"
+          echo "::notice title=Auto release::will build and publish $tag"
+
+  release:
+    name: Build and publish
+    needs: check
+    if: needs.check.outputs.tag != ''
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+      notes: ${{ needs.check.outputs.notes }}
+
+  check-release:
+    name: Check the published downloads
+    needs: [check, release]
+    uses: ./.github/workflows/check-release.yml
+    with:
+      tag: ${{ needs.check.outputs.tag }}
