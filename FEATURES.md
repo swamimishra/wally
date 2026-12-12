@@ -1,6 +1,6 @@
 # Wally Feature Map
 
-What Wally can do today, and what's still coming. Up to date with **v0.5.3** and everything merged into `main` since.
+What Wally can do today, and what's still coming. Up to date with **v0.6.0** and everything merged into `main` since.
 
 **Legend:** ✅ Working · 🟡 Partly working · 🗓️ Planned · ❌ Not planned
 
