@@ -27,6 +27,30 @@ use crate::{
     updater,
 };
 
+/// Name of the OS service that runs `wally --update` in the background.
+#[cfg(windows)]
+const SCHEDULER_NAME: &str = "Task Scheduler";
+#[cfg(target_os = "macos")]
+const SCHEDULER_NAME: &str = "launchd";
+#[cfg(all(unix, not(target_os = "macos")))]
+const SCHEDULER_NAME: &str = "systemd timer";
+#[cfg(not(any(windows, unix)))]
+const SCHEDULER_NAME: &str = "Background updates";
+
+#[cfg(windows)]
+const THEME_HINT: &str = "Match Windows setting or choose manually";
+#[cfg(not(windows))]
+const THEME_HINT: &str = "Match system setting or choose manually";
+
+#[cfg(windows)]
+const LOCK_SCREEN_LABEL: &str = "Update Windows lock screen";
+#[cfg(target_os = "macos")]
+const LOCK_SCREEN_LABEL: &str = "Update lock screen (not available on macOS)";
+#[cfg(all(unix, not(target_os = "macos")))]
+const LOCK_SCREEN_LABEL: &str = "Update lock screen (GNOME only)";
+#[cfg(not(any(windows, unix)))]
+const LOCK_SCREEN_LABEL: &str = "Update lock screen";
+
 const MAX_PREVIEW_HANDLES: usize = 3;
 const MAX_THUMB_HANDLES: usize = 48;
 const SIDE_PANEL_WIDTH: f32 = 442.0;
@@ -710,12 +734,13 @@ impl WallyApp {
 
     fn diagnostics_summary(&self) -> String {
         format!(
-            "Wally v{}\nOS: {}\nPhotos: {} (Favorites: {})\nTray Mode: {}\nTask Scheduler: {}\nTheme: {}",
+            "Wally v{}\nOS: {}\nPhotos: {} (Favorites: {})\nTray Mode: {}\n{}: {}\nTheme: {}",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             self.manifest.items.len(),
             self.manifest.favorite_ids.len(),
             self.settings.background_tray_mode,
+            SCHEDULER_NAME,
             self.task_installed,
             self.settings.theme_mode.label(),
         )
@@ -1233,12 +1258,12 @@ impl WallyApp {
         let schedule_badge = if self.task_installed {
             match self.settings.rotation_interval {
                 RotationInterval::Daily => {
-                    String::from("Task Scheduler: Active (logon + daily, zero UAC)")
+                    format!("{SCHEDULER_NAME}: Active (logon + daily, zero UAC)")
                 }
-                other => format!("Task Scheduler: Active ({}, 0 MB idle)", other.label()),
+                other => format!("{SCHEDULER_NAME}: Active ({}, 0 MB idle)", other.label()),
             }
         } else {
-            String::from("Task Scheduler: Off")
+            format!("{SCHEDULER_NAME}: Off")
         };
 
         scrollable(
@@ -1248,7 +1273,7 @@ impl WallyApp {
                 setting_picker_card(
                     p,
                     "App theme",
-                    "Match Windows setting or choose manually",
+                    THEME_HINT,
                     pick_list(
                         ThemePreference::ALL.as_slice(),
                         Some(self.settings.theme_mode),
@@ -1281,7 +1306,7 @@ impl WallyApp {
                 ),
                 setting_toggle_card(
                     p,
-                    "Update Windows lock screen",
+                    LOCK_SCREEN_LABEL,
                     "Sync lock screen on wallpaper change",
                     self.settings.set_lock_screen,
                     Message::ToggleLockScreen,

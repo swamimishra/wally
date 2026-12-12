@@ -27,3 +27,7 @@ wally-platform = { path = "../wally-platform" }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+iced = { workspace = true, features = ["x11", "wayland", "linux-theme-detection"] }
+tray-icon = { workspace = true, features = ["ksni"] }

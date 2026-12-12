@@ -26,6 +26,19 @@
 
 Download **`Wally-Setup-<version>-x86_64.exe`** from [GitHub Releases](https://github.com/swamimishra/wally/releases) for a clean, zero-UAC Windows installation wizard (Desktop & Start Menu shortcuts, optional daily background updates, optional system tray mode, and clean Apps & Features uninstall)—or download portable `wally.exe`.
 
+## Install on macOS or Linux (new)
+
+Wally now runs on macOS and Linux too. Until download packages are published, build it from source with Rust 1.89 or newer:
+
+```bash
+git clone https://github.com/swamimishra/wally && cd wally
+cargo build --release -p wally-app
+./target/release/wally                  # open the app
+./target/release/wally --install-task   # turn on daily background updates
+```
+
+What works on each desktop, and what doesn't yet, is in [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md).
+
 ---
 
 ## Why Wally?
@@ -64,11 +77,11 @@ assets/             # Transparent squircle app logo (.png & multi-size .ico)
 installer/          # Inno Setup 6 zero-UAC Windows installer (Wally-Setup.exe)
 crates/
 ├── wally-core      # OS-independent domain models, PhotoSource trait, Bing parser, debounce/backoff, pruning
-├── wally-platform  # Cross-platform OS traits (WallpaperBackend, LockScreenSetter, TaskScheduler, Mutex)
+├── wally-platform  # OS traits + Windows (COM/WinRT), macOS (System Events, launchd) and Linux (desktop tools, systemd) backends
 └── wally-app       # Single binary entrypoint: CLI (`--update`, `--install-task`) + `iced` UI + opt-in `tray-icon`
 ```
 
-- **Modern CI/CD Pipeline:** Cross-OS `fmt`, `clippy -D warnings`, and `test` matrix (`windows-latest`, `ubuntu-latest` + `aarch64-apple-darwin` check), `cargo-deny` license/RustSec audit (`deny.toml`), Windows release binary & Inno Setup installer build + `< 10 MB` budget gates + CLI smoke tests, Dependabot, and automated GitHub Releases (`.github/workflows/release.yml`).
+- **Modern CI/CD Pipeline:** Cross-OS `fmt`, `clippy -D warnings`, and `test` matrix (`windows-latest`, `ubuntu-latest`, `macos-latest`, with full app builds and CLI smoke tests on all three), `cargo-deny` license/RustSec audit (`deny.toml`), Windows release binary & Inno Setup installer build + `< 10 MB` budget gates + CLI smoke tests, Dependabot, and automated GitHub Releases (`.github/workflows/release.yml`).
 - **Feature Map:** See [FEATURES.md](FEATURES.md) for what works today, what is partial, and what is planned.
 - **Agentic Engineering Ready:** See [AGENTS.md](AGENTS.md), [docs/DESIGN.md](docs/DESIGN.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

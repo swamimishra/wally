@@ -18,7 +18,7 @@ flowchart LR
     APPLY --> A1[All monitors, 5 fit modes ✅]
     APPLY --> A2[Lock screen sync ✅]
     APPLY --> A3[Auto-rotate 1h to 12h ✅]
-    APPLY --> A4[macOS and Linux 🗓️]
+    APPLY --> A4[macOS and Linux 🟡]
 
     W --> BG[Background and system]
     BG --> B1[Headless --update, 0 MB idle ✅]
@@ -64,7 +64,7 @@ flowchart LR
 | Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center. |
 | Lock screen sync | ✅ | Optional, Windows WinRT `LockScreen` API (64-bit builds). |
 | Auto-rotate through cached photos | ✅ | Daily, or every 1, 3, 6 or 12 hours via Task Scheduler repetition; works offline. |
-| macOS and Linux backends | 🗓️ | Planned for v0.5 ([#8](https://github.com/swamimishra/wally/issues/8)). Today these platforms use stubs that return "unsupported". |
+| macOS and Linux backends | 🟡 | New and built in CI, not yet tried on many real desktops. macOS: every desktop via System Events, launchd for background updates, no fit modes or lock screen. Linux: GNOME, Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway or `feh`; systemd user timer; lock screen on GNOME only. See [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md). |
 
 ## Background and system
 
