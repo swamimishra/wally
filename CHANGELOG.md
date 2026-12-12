@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Minimum Rust version is now 1.89** (needed for `File::try_lock`).
 - Settings labels name the right background service and lock-screen support on each OS.
 
+### Fixed
+- **One bad photo no longer blocks updates:** a photo that fails to download or decode is skipped and retried next time, instead of stopping the whole `--update` run. Downloads are checked before they are written, and a truncated file left by an earlier run is downloaded again.
+- **Slow networks:** the 18 Bing metadata requests now run in parallel, image downloads get their own 120 s limit (metadata stays at 12 s, connect at 8 s), progress is saved after every photo, and the scheduled task's time limit is raised from 2 to 15 minutes.
+- **Damaged `settings.json` / `metadata.json`:** instead of failing every update (or being silently overwritten by the UI), a damaged file is renamed to `<name>.corrupt-<time>`, defaults are used, and the app tells you it recovered.
+- Cache file names now sanitize the photo date as well as the id.
+
 ### Planned
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
 
