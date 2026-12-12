@@ -402,7 +402,7 @@ impl BingMarket {
 
 impl std::fmt::Display for BingMarket {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} ({})", self.place(), self.0)
+        f.write_str(self.place())
     }
 }
 
@@ -523,7 +523,7 @@ mod tests {
 
     #[test]
     fn markets_have_readable_names_and_unknown_codes_fall_back() {
-        assert_eq!(BingMarket::from_code("en-in").to_string(), "India (en-IN)");
+        assert_eq!(BingMarket::from_code("en-in").to_string(), "India");
         assert_eq!(BingMarket::from_code("xx-XX").0, "en-US");
         assert!(BingMarket::all().iter().all(|m| m.place() != "Other"));
     }

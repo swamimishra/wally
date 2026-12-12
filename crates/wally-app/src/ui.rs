@@ -337,7 +337,7 @@ impl WallyApp {
                 recovered_files.join(" and ")
             )
         } else if manifest.items.is_empty() {
-            String::from("Click Refresh to download global Bing wallpapers.")
+            String::from("Click Refresh to download today's wallpapers.")
         } else {
             String::new()
         };
@@ -554,7 +554,7 @@ impl WallyApp {
             Message::TriggerUpdate => {
                 if !self.updating {
                     self.updating = true;
-                    self.status = String::from("Fetching global Bing wallpapers (15 days)...");
+                    self.status = String::from("Fetching new wallpapers...");
                     return Task::perform(
                         async { updater::run_update(false, true).map_err(|err| err.to_string()) },
                         Message::UpdateFinished,
@@ -933,9 +933,12 @@ impl WallyApp {
         let header = row![
             column![
                 text(greeting).size(19).color(p.text),
-                text("Global Bing archive · Keeps up to 90 days locally")
-                    .size(11)
-                    .color(p.muted),
+                text(format!(
+                    "Bing, Wikimedia Commons and NASA · Keeps up to {} photos",
+                    self.settings.retention_days
+                ))
+                .size(11)
+                .color(p.muted),
             ]
             .spacing(2),
             container(row![].width(Length::Fill)).width(Length::Fill),
@@ -1046,7 +1049,7 @@ impl WallyApp {
                 18,
                 column![
                     text("Ready for your wallpapers").size(16).color(p.text),
-                    text("Click Refresh above to fetch Bing's 15-day global photos.")
+                    text("Click Refresh above to fetch today's photos from every Bing market, Wikimedia Commons and NASA.")
                         .size(12)
                         .color(p.muted),
                 ]
@@ -1155,7 +1158,7 @@ impl WallyApp {
                 18,
                 column![
                     text(match self.library_tab {
-                        LibraryTab::Themes => "No Bing themes cached yet",
+                        LibraryTab::Themes => "No photos downloaded yet",
                         LibraryTab::Favorites => "No favorites yet",
                         LibraryTab::Collections => "Your collection is empty",
                     })
@@ -1356,7 +1359,7 @@ impl WallyApp {
                 setting_picker_card(
                     p,
                     "Default Bing market",
-                    "Bing shows a different photo in each country. Every market's photo goes in the library; this one becomes your wallpaper.",
+                    "Every market's photos go in the library; this one's becomes your wallpaper",
                     pick_list(
                         BingMarket::all(),
                         Some(BingMarket::from_code(&self.settings.region)),
@@ -1540,7 +1543,7 @@ impl WallyApp {
                 12,
                 column![
                     text("Lightweight Global Wallpapers").size(13).color(p.text),
-                    text("Collects unique global Bing photos across 15 days and keeps a 90-day wallpaper archive stored on your system.")
+                    text("Collects free daily photos from every Bing market, Wikimedia Commons and NASA, and keeps your library on your own computer.")
                         .size(11)
                         .color(p.muted),
                 ]
