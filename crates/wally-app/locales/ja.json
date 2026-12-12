@@ -222,5 +222,14 @@
   "status.unhidden": "「{0}」をライブラリに戻しました。",
   "status.hide_failed": "変更を保存できませんでした: {0}",
   "update.updated_paused": "ライブラリを更新しました。壁紙の変更は一時停止中です。",
-  "update.only_hidden": "今日は新しい写真はありません。すべて非表示にしています。"
+  "update.only_hidden": "今日は新しい写真はありません。すべて非表示にしています。",
+  "source.folder": "自分の写真フォルダー",
+  "settings.folders": "写真フォルダー",
+  "settings.folders_hint": "自分の写真のフォルダーを追加すると、壁紙として使えます",
+  "settings.folders_count": "{0} 枚の写真が見つかりました。読み取るだけで、変更はしません。",
+  "settings.folders_add": "フォルダーを追加",
+  "status.folder_added": "フォルダーを追加しました。{0} 枚の写真が見つかりました。",
+  "status.folder_removed": "Wally からフォルダーを外しました。写真はそのままです。",
+  "status.folder_failed": "フォルダーの写真を表示できませんでした: {0}",
+  "update.folder_empty": "写真フォルダーに写真が見つかりません。"
 }

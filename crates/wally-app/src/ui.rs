@@ -302,6 +302,8 @@ struct WallyApp {
     updating: bool,
     task_installed: bool,
     tray: TrayController,
+    /// How many photos the chosen photo folders hold (worked out when they change).
+    folder_photo_count: Option<usize>,
     window_id: Option<window::Id>,
     image_cache: BoundedHandleCache,
     logo_handle: iced_image::Handle,
@@ -349,6 +351,8 @@ enum Message {
     TogglePause(bool),
     AddCollectionPhotos,
     RemoveCollectionPhoto(String),
+    AddPhotoFolder,
+    RemovePhotoFolder(usize),
     TriggerUpdate,
     UpdateFinished(Result<Option<String>, String>),
     ThemeSelected(ThemePreference),
@@ -483,6 +487,7 @@ impl WallyApp {
             updating: false,
             task_installed,
             tray,
+            folder_photo_count: None,
             window_id: None,
             image_cache: BoundedHandleCache::default(),
             logo_handle: icon::ui_handle(),
@@ -493,6 +498,7 @@ impl WallyApp {
             version_check,
         };
         app.warm_visible_handles();
+        app.count_folder_photos();
 
         let init_task = window::oldest().map(|id| id.map_or(Message::NoOp, Message::WindowOpened));
         // After an upgrade (or when sources or markets were added) fill the library straight
@@ -851,6 +857,37 @@ impl WallyApp {
                 self.settings.source = source;
                 self.persist_settings();
                 self.status = trf("status.source_set", &[&source.localized()]);
+                if source == PhotoSourceId::Folder {
+                    self.count_folder_photos();
+                    self.show_next_folder_photo();
+                }
+            }
+            Message::AddPhotoFolder => match wally_platform::pick_folder() {
+                Ok(Some(folder)) => {
+                    let folder = folder.to_string_lossy().into_owned();
+                    if !self.settings.photo_folders.contains(&folder) {
+                        self.settings.photo_folders.push(folder);
+                        self.persist_settings();
+                    }
+                    self.count_folder_photos();
+                    self.status = trf(
+                        "status.folder_added",
+                        &[&self.folder_photo_count.unwrap_or(0)],
+                    );
+                    if self.settings.source == PhotoSourceId::Folder {
+                        self.show_next_folder_photo();
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => self.status = trf("status.picker_failed", &[&err]),
+            },
+            Message::RemovePhotoFolder(idx) => {
+                if idx < self.settings.photo_folders.len() {
+                    self.settings.photo_folders.remove(idx);
+                    self.persist_settings();
+                    self.count_folder_photos();
+                    self.status = tr("status.folder_removed").to_owned();
+                }
             }
             Message::LanguageSelected(language) => {
                 self.settings.language = language.code().to_owned();
@@ -1322,118 +1359,125 @@ impl WallyApp {
         ]
         .align_y(Alignment::Center);
 
-        let hero: Element<'_, Message> =
-            if let Some(item) = self.manifest.items.get(self.selected_idx) {
-                let is_active = self.manifest.active_id.as_deref() == Some(item.entry.id.as_str());
-                let is_fav = self.manifest.is_favorite(&item.entry.id);
-                let item_id = item.entry.id.clone();
+        let hero: Element<'_, Message> = if let Some(item) =
+            self.manifest.items.get(self.selected_idx)
+        {
+            let is_active = self.manifest.active_id.as_deref() == Some(item.entry.id.as_str());
+            let is_fav = self.manifest.is_favorite(&item.entry.id);
+            // A photo from the user's folders is already theirs to keep.
+            let can_favorite = item.entry.source != PhotoSourceId::Folder;
+            let item_id = item.entry.id.clone();
 
-                let img_view: Element<'_, Message> =
-                    if let Some(handle) = self.cached_preview_handle(item) {
-                        iced_image(handle)
-                            .width(Length::Fill)
-                            .height(Length::Fixed(196.0))
-                            .content_fit(ContentFit::Cover)
-                            .border_radius(8.0)
-                            .into()
-                    } else {
-                        container(text(tr("home.preview_unavailable")).size(12).color(p.muted))
-                            .width(Length::Fill)
-                            .height(Length::Fixed(196.0))
-                            .align_x(Alignment::Center)
-                            .align_y(Alignment::Center)
-                            .into()
-                    };
+            let img_view: Element<'_, Message> =
+                if let Some(handle) = self.cached_preview_handle(item) {
+                    iced_image(handle)
+                        .width(Length::Fill)
+                        .height(Length::Fixed(196.0))
+                        .content_fit(ContentFit::Cover)
+                        .border_radius(8.0)
+                        .into()
+                } else {
+                    container(text(tr("home.preview_unavailable")).size(12).color(p.muted))
+                        .width(Length::Fill)
+                        .height(Length::Fixed(196.0))
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center)
+                        .into()
+                };
 
-                let status_tag = if is_active { tr("home.active") } else { "" };
+            let status_tag = if is_active { tr("home.active") } else { "" };
 
-                let mut details = column![
-                    img_view,
-                    text(&item.entry.title).size(16).color(p.text),
-                    text(format!(
-                        "{} · {} · {}{}",
-                        long_date(&item.entry.date),
-                        item.entry.source.localized(),
-                        item.entry.credit,
-                        status_tag
-                    ))
-                    .size(11)
-                    .color(p.muted),
-                ]
-                .spacing(8);
-                if let Some(story) = about_line(p, &item.entry) {
-                    details = details.push(story);
-                }
+            let mut details = column![
+                img_view,
+                text(&item.entry.title).size(16).color(p.text),
+                text(format!(
+                    "{} · {} · {}{}",
+                    long_date(&item.entry.date),
+                    item.entry.source.localized(),
+                    item.entry.credit,
+                    status_tag
+                ))
+                .size(11)
+                .color(p.muted),
+            ]
+            .spacing(8);
+            if let Some(story) = about_line(p, &item.entry) {
+                details = details.push(story);
+            }
 
-                card_box(
-                    p,
-                    12.0,
-                    10,
-                    details
-                        .push(
-                            row![
-                                button(
-                                    row![
-                                        icons::view(
-                                            if is_fav {
-                                                Symbol::HeartFilled
-                                            } else {
-                                                Symbol::HeartOutline
-                                            },
-                                            14.0,
-                                            if is_fav { p.heart } else { p.text },
-                                        ),
-                                        text(if is_fav {
-                                            tr("home.favorited")
+            card_box(
+                p,
+                12.0,
+                10,
+                details
+                    .push(
+                        row![
+                            button(
+                                row![
+                                    icons::view(
+                                        if is_fav {
+                                            Symbol::HeartFilled
                                         } else {
-                                            tr("home.favorite")
-                                        })
-                                        .size(12),
-                                    ]
-                                    .spacing(6)
-                                    .align_y(Alignment::Center),
-                                )
+                                            Symbol::HeartOutline
+                                        },
+                                        14.0,
+                                        if is_fav { p.heart } else { p.text },
+                                    ),
+                                    text(if is_fav {
+                                        tr("home.favorited")
+                                    } else {
+                                        tr("home.favorite")
+                                    })
+                                    .size(12),
+                                ]
+                                .spacing(6)
+                                .align_y(Alignment::Center),
+                            )
+                            .padding([6, 12])
+                            .style(pill_button_style(p, false))
+                            .on_press_maybe(
+                                can_favorite.then_some(Message::ToggleFavorite(item_id.clone()))
+                            ),
+                            button(text(tr("home.hide")).size(12))
                                 .padding([6, 12])
                                 .style(pill_button_style(p, false))
-                                .on_press(Message::ToggleFavorite(item_id.clone())),
-                                button(text(tr("home.hide")).size(12))
-                                    .padding([6, 12])
-                                    .style(pill_button_style(p, false))
-                                    .on_press(Message::HidePhoto(item_id)),
-                                container(row![].width(Length::Fill)).width(Length::Fill),
-                                button(text("←").size(12))
-                                    .padding([6, 11])
-                                    .style(pill_button_style(p, false))
-                                    .on_press_maybe(
-                                        (self.selected_idx + 1 < self.manifest.items.len())
-                                            .then_some(Message::PrevDay),
-                                    ),
-                                button(text("→").size(12))
-                                    .padding([6, 11])
-                                    .style(pill_button_style(p, false))
-                                    .on_press_maybe(
-                                        (self.selected_idx > 0).then_some(Message::NextDay)
-                                    ),
-                            ]
-                            .spacing(6)
-                            .align_y(Alignment::Center),
-                        )
-                        .into(),
-                )
-            } else {
-                card_box(
-                    p,
-                    12.0,
-                    18,
-                    column![
-                        text(tr("home.empty_title")).size(16).color(p.text),
-                        text(tr("home.empty_body")).size(12).color(p.muted),
-                    ]
-                    .spacing(6)
-                    .align_x(Alignment::Center)
+                                .on_press_maybe(
+                                    can_favorite.then_some(Message::HidePhoto(item_id))
+                                ),
+                            container(row![].width(Length::Fill)).width(Length::Fill),
+                            button(text("←").size(12))
+                                .padding([6, 11])
+                                .style(pill_button_style(p, false))
+                                .on_press_maybe(
+                                    (self.selected_idx + 1 < self.manifest.items.len())
+                                        .then_some(Message::PrevDay),
+                                ),
+                            button(text("→").size(12))
+                                .padding([6, 11])
+                                .style(pill_button_style(p, false))
+                                .on_press_maybe(
+                                    (self.selected_idx > 0).then_some(Message::NextDay)
+                                ),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                    )
                     .into(),
-                )
-            };
+            )
+        } else {
+            card_box(
+                p,
+                12.0,
+                18,
+                column![
+                    text(tr("home.empty_title")).size(16).color(p.text),
+                    text(tr("home.empty_body")).size(12).color(p.muted),
+                ]
+                .spacing(6)
+                .align_x(Alignment::Center)
+                .into(),
+            )
+        };
 
         let notice = self.view_version_notice(p);
         let recent_header = row![
@@ -1451,7 +1495,7 @@ impl WallyApp {
             .items
             .iter()
             .enumerate()
-            .filter_map(|(i, item)| (item.entry.source != PhotoSourceId::Local).then_some(i))
+            .filter_map(|(i, item)| (!item.entry.source.is_users_own()).then_some(i))
             // One row fewer while the new-version notice is showing, so everything still fits.
             .take(if notice.is_some() { 3 } else { 6 })
             .collect();
@@ -1471,7 +1515,7 @@ impl WallyApp {
             .iter()
             .enumerate()
             .filter_map(|(idx, item)| match self.library_tab {
-                LibraryTab::Themes => (item.entry.source != PhotoSourceId::Local).then_some(idx),
+                LibraryTab::Themes => (!item.entry.source.is_users_own()).then_some(idx),
                 LibraryTab::Favorites => self.manifest.is_favorite(&item.entry.id).then_some(idx),
                 LibraryTab::Collections => {
                     (item.entry.source == PhotoSourceId::Local).then_some(idx)
@@ -1813,6 +1857,8 @@ impl WallyApp {
             PhotoSourceId::NasaApod => tr("settings.fill_hint_nasa"),
             _ => tr("settings.fill_hint_bing"),
         };
+        let folders_card =
+            (self.settings.source == PhotoSourceId::Folder).then(|| self.view_photo_folders(p));
         let uses_nasa =
             primary == PhotoSourceId::NasaApod || self.settings.fill_library_from_all_sources;
         let nasa_key: Option<Element<'_, Message>> = if uses_nasa {
@@ -1839,16 +1885,19 @@ impl WallyApp {
         let list = column![
             text(tr("nav.settings")).size(19).color(p.text),
             text(tr("settings.photos")).size(13).color(p.muted),
-            setting_picker_card(
-                p,
-                tr("settings.source"),
-                tr("settings.source_hint"),
-                fluent_picker(
+            with_optional(
+                setting_picker_card(
                     p,
-                    shown(&PhotoSourceId::ONLINE),
-                    Some(Shown(primary)),
-                    |choice| Message::SourceSelected(choice.0)
+                    tr("settings.source"),
+                    tr("settings.source_hint"),
+                    fluent_picker(
+                        p,
+                        shown(&PhotoSourceId::WALLPAPER),
+                        Some(Shown(primary)),
+                        |choice| Message::SourceSelected(choice.0)
+                    ),
                 ),
+                folders_card,
             ),
             setting_picker_card(
                 p,
@@ -2174,6 +2223,78 @@ impl WallyApp {
             return show_window_tasks(id);
         }
         window::oldest().and_then(show_window_tasks)
+    }
+
+    /// Counts the photos in the chosen folders, for the Settings card.
+    fn count_folder_photos(&mut self) {
+        self.folder_photo_count = (!self.settings.photo_folders.is_empty())
+            .then(|| crate::folders::scan(&self.settings.photo_folders).len());
+    }
+
+    /// Sets the next photo from the chosen folders now, so a change shows straight away.
+    fn show_next_folder_photo(&mut self) {
+        let Some(storage) = &self.storage else {
+            return;
+        };
+        match updater::apply_next_folder_photo(storage, &mut self.manifest, &self.settings) {
+            Ok(Some(msg)) => {
+                self.selected_idx = active_index(&self.manifest);
+                self.warm_visible_handles();
+                self.status = msg;
+            }
+            Ok(None) => {}
+            Err(err) => self.status = trf("status.folder_failed", &[&err]),
+        }
+    }
+
+    /// The list of photo folders, with Add and Remove buttons.
+    fn view_photo_folders(&self, p: WallyPalette) -> Element<'_, Message> {
+        let mut list = column![
+            row![
+                column![
+                    text(tr("settings.folders")).size(13).color(p.text),
+                    text(match self.folder_photo_count {
+                        Some(count) => trf("settings.folders_count", &[&count]),
+                        None => tr("settings.folders_hint").to_owned(),
+                    })
+                    .size(11)
+                    .color(p.muted),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+                button(
+                    row![
+                        icons::view(Symbol::Plus, 13.0, Color::WHITE),
+                        text(tr("settings.folders_add")).size(12),
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+                )
+                .padding([5, 10])
+                .style(pill_button_style(p, true))
+                .on_press(Message::AddPhotoFolder),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        ]
+        .spacing(6);
+        for (idx, folder) in self.settings.photo_folders.iter().enumerate() {
+            list = list.push(
+                row![
+                    text(folder.as_str())
+                        .size(11)
+                        .color(p.text)
+                        .width(Length::Fill),
+                    button(icons::view(Symbol::Trash, 13.0, p.muted))
+                        .padding([4, 7])
+                        .style(pill_button_style(p, false))
+                        .on_press(Message::RemovePhotoFolder(idx)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        card_box(p, 10.0, 10, list.into())
     }
 
     fn persist_manifest(&self) {

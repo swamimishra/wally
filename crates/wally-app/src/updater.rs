@@ -24,6 +24,7 @@ use wally_platform::{
 };
 
 use crate::{
+    folders,
     i18n::{self, Localized, tr, trf},
     storage::{AppStorage, StorageError},
 };
@@ -305,7 +306,7 @@ struct FetchOutcome {
 /// as before).
 fn primary_source(settings: &Settings) -> PhotoSourceId {
     match settings.source {
-        PhotoSourceId::Local => PhotoSourceId::Bing,
+        PhotoSourceId::Local | PhotoSourceId::Folder => PhotoSourceId::Bing,
         other => other,
     }
 }
@@ -375,7 +376,7 @@ fn fetch_all_sources(
                     let source = *source;
                     scope.spawn(move || {
                         let result = match source {
-                            PhotoSourceId::Bing | PhotoSourceId::Local => {
+                            PhotoSourceId::Bing | PhotoSourceId::Local | PhotoSourceId::Folder => {
                                 http.fetch_bing_all_markets(&settings.region, target_resolution)
                             }
                             PhotoSourceId::WikimediaPotd => {
@@ -538,6 +539,20 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
         return Ok(Some(trf("update.skipped", &[&reason])));
     }
 
+    // Photos from the user's own folders need no network, so the day's photo changes first,
+    // once a day (or when asked), even when the online sources can't be reached.
+    let mut folder_msg = None;
+    if settings.source == PhotoSourceId::Folder
+        && !dry_run
+        && !settings.pause_changes
+        && manifest.should_auto_apply()
+        && (force || manifest.folder_last_date.as_deref() != Some(today_iso.as_str()))
+    {
+        folder_msg = apply_next_folder_photo(&storage, &mut manifest, &settings)?;
+        manifest.folder_last_date = Some(today_iso.clone());
+        storage.save_manifest(&manifest)?;
+    }
+
     let backend = default_wallpaper_backend()?;
     let target_resolution = backend.largest_monitor_dimensions().unwrap_or((1920, 1080));
 
@@ -636,13 +651,16 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
     // on straight away rather than wait out the same-day debounce.
     manifest.record_fetch_scope((report.deferred == 0).then_some(scope.as_str()));
 
-    let mut applied_msg = if settings.pause_changes {
-        tr("update.updated_paused").to_owned()
-    } else {
-        tr("update.updated").to_owned()
-    };
+    let mut applied_msg = folder_msg.unwrap_or_else(|| {
+        if settings.pause_changes {
+            tr("update.updated_paused").to_owned()
+        } else {
+            tr("update.updated").to_owned()
+        }
+    });
     if manifest.should_auto_apply()
         && !settings.pause_changes
+        && settings.source != PhotoSourceId::Folder
         && let Some(chosen) = manifest
             .items
             .iter()
@@ -700,6 +718,9 @@ pub fn rotate_next_wallpaper(
     manifest: &mut CacheManifest,
     settings: &Settings,
 ) -> Result<Option<String>, UpdateError> {
+    if settings.source == PhotoSourceId::Folder {
+        return apply_next_folder_photo(storage, manifest, settings);
+    }
     let choice = RotationChoice {
         favorites_only: settings.rotate_favorites_only,
         shuffle_seed: settings.shuffle_rotation.then(shuffle_seed),
@@ -759,6 +780,125 @@ pub fn unhide_photo(
         storage.save_manifest(manifest)?;
     }
     Ok(trf("status.unhidden", &[&title]))
+}
+
+/// Sets the next photo from the user's photo folders as the wallpaper (the next one by name,
+/// or a random one with shuffle on). Only the photo on screen is kept in the library, with a
+/// preview in Wally's data folder; the photo itself is read where it is and never changed.
+///
+/// Returns a note for the status line, or `None` when no folder has been chosen yet.
+///
+/// # Errors
+/// Returns [`UpdateError`] if no photo in the folders can be read, or setting the wallpaper or
+/// saving `metadata.json` fails.
+pub fn apply_next_folder_photo(
+    storage: &AppStorage,
+    manifest: &mut CacheManifest,
+    settings: &Settings,
+) -> Result<Option<String>, UpdateError> {
+    if settings.photo_folders.is_empty() {
+        return Ok(None);
+    }
+    let photos = folders::scan(&settings.photo_folders);
+    if photos.is_empty() {
+        return Ok(Some(tr("update.folder_empty").to_owned()));
+    }
+    let today = iso_date_from_unix_secs(current_unix_secs());
+    let mut last = manifest.folder_last_path.clone();
+    let mut last_err = None;
+    // A file that isn't really a picture (or can't be read) is skipped for the next one.
+    for _ in 0..photos.len().min(5) {
+        let seed = settings.shuffle_rotation.then(shuffle_seed);
+        let Some(path) = folders::next_photo(&photos, last.as_deref(), seed) else {
+            break;
+        };
+        match folder_photo_record(storage, path, &today) {
+            Ok(record) => {
+                let backend = default_wallpaper_backend()?;
+                backend.set_wallpaper(path, settings.fit_mode)?;
+                let lock_note = apply_lock_screen_if_enabled(settings, path);
+                let title = record.entry.title.clone();
+                replace_folder_photo(storage, manifest, record);
+                manifest.folder_last_path = Some(path.to_string_lossy().into_owned());
+                manifest.last_rotated_epoch_secs = Some(current_unix_secs());
+                storage.save_manifest(manifest)?;
+                return Ok(Some(trf("update.applied", &[&title]) + &lock_note));
+            }
+            Err(err) => {
+                last = Some(path.to_string_lossy().into_owned());
+                last_err = Some(err);
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| {
+        UpdateError::Core(CoreError::Transport(String::from(
+            "no photo in your folders could be read",
+        )))
+    }))
+}
+
+/// Builds the library record for a folder photo and draws its previews.
+fn folder_photo_record(
+    storage: &AppStorage,
+    path: &Path,
+    today: &str,
+) -> Result<CachedPhoto, UpdateError> {
+    let id = folders::photo_id(path);
+    let preview_rel = format!("cache/folder/{id}_preview.jpg");
+    let thumb_rel = format!("cache/folder/{id}_thumb.jpg");
+    generate_thumbnails(
+        path,
+        &storage.resolve(&preview_rel),
+        &storage.resolve(&thumb_rel),
+    )?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
+    let folder_name = path
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    Ok(CachedPhoto {
+        entry: PhotoEntry {
+            id,
+            date: today.to_owned(),
+            source: PhotoSourceId::Folder,
+            title: stem.replace(['_', '-'], " "),
+            location: None,
+            credit: folder_name.to_owned(),
+            image_url: String::new(),
+            license: PhotoLicense {
+                label: String::from("Your photo"),
+                source_url: None,
+            },
+            markets: Vec::new(),
+            description: None,
+        },
+        full_path: path.to_string_lossy().into_owned(),
+        preview_path: Some(preview_rel),
+        thumb_path: Some(thumb_rel),
+    })
+}
+
+/// Keeps only the folder photo on screen in the library: earlier ones go, with their previews
+/// in Wally's data folder (never the photos themselves).
+fn replace_folder_photo(storage: &AppStorage, manifest: &mut CacheManifest, record: CachedPhoto) {
+    let new_id = record.entry.id.clone();
+    let (old, kept): (Vec<CachedPhoto>, Vec<CachedPhoto>) = std::mem::take(&mut manifest.items)
+        .into_iter()
+        .partition(|item| item.entry.source == PhotoSourceId::Folder && item.entry.id != new_id);
+    manifest.items = kept;
+    for item in old {
+        for preview in [&item.preview_path, &item.thumb_path].into_iter().flatten() {
+            storage.remove_if_exists(preview);
+        }
+        manifest.favorite_ids.retain(|fav| *fav != item.entry.id);
+        if manifest.pinned_id.as_deref() == Some(item.entry.id.as_str()) {
+            manifest.pinned_id = None;
+            manifest.pin_state = PinState::Auto;
+        }
+    }
+    manifest.upsert(record);
+    manifest.active_id = Some(new_id);
 }
 
 /// Queries whether enough time has elapsed to rotate offline, and rotates if due.
@@ -1628,6 +1768,61 @@ mod tests {
         unhide_photo(&storage, &mut manifest, &valley).expect("unhide");
         assert_eq!(manifest.items.len(), 2);
         assert!(storage.load_manifest().expect("saved").hidden.is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn only_the_folder_photo_on_screen_stays_in_the_library_and_photos_are_untouched() {
+        let (storage, root) = temp_storage("folder");
+        let photos_dir = root.join("My Pictures");
+        fs::create_dir_all(&photos_dir).expect("photos dir");
+        let first = photos_dir.join("Beach_day.jpg");
+        let second = photos_dir.join("garden-party.jpg");
+        fs::write(&first, jpeg_bytes()).expect("write photo");
+        fs::write(&second, jpeg_bytes()).expect("write photo");
+        fs::write(photos_dir.join("not-a-picture.jpg"), b"text").expect("write fake");
+        let mut manifest = CacheManifest::default();
+        manifest.upsert(CachedPhoto {
+            entry: bing_entry("2026-12-07", "Valley", "en-US", "Valley"),
+            full_path: String::from("cache/full/valley.jpg"),
+            preview_path: None,
+            thumb_path: None,
+        });
+
+        let record = folder_photo_record(&storage, &first, "2026-12-12").expect("record");
+        assert_eq!(record.entry.title, "Beach day");
+        assert_eq!(record.entry.credit, "My Pictures");
+        assert_eq!(record.full_path, first.to_string_lossy());
+        let first_preview = storage.resolve(record.preview_path.as_deref().expect("preview"));
+        assert!(first_preview.exists());
+        replace_folder_photo(&storage, &mut manifest, record);
+
+        let record = folder_photo_record(&storage, &second, "2026-12-12").expect("record");
+        let second_id = record.entry.id.clone();
+        replace_folder_photo(&storage, &mut manifest, record);
+
+        // The first folder photo left the library with its preview; online photos stay.
+        let folder_items: Vec<&CachedPhoto> = manifest
+            .items
+            .iter()
+            .filter(|i| i.entry.source == PhotoSourceId::Folder)
+            .collect();
+        assert_eq!(folder_items.len(), 1);
+        assert_eq!(manifest.active_id.as_deref(), Some(second_id.as_str()));
+        assert_eq!(manifest.items.len(), 2);
+        assert!(!first_preview.exists());
+        // The photos themselves are never changed or removed.
+        assert_eq!(fs::read(&first).expect("still there"), jpeg_bytes());
+        assert!(second.exists());
+        // A file that isn't really a picture gives an error, not a broken wallpaper.
+        assert!(
+            folder_photo_record(
+                &storage,
+                &photos_dir.join("not-a-picture.jpg"),
+                "2026-12-12"
+            )
+            .is_err()
+        );
         let _ = fs::remove_dir_all(root);
     }
 }

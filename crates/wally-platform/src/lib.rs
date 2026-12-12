@@ -264,6 +264,31 @@ pub fn open_external_url(url: &str) -> Result<(), PlatformError> {
     }
 }
 
+/// Shows the OS folder picker, for choosing a folder of the user's own photos.
+///
+/// Returns `None` if the user cancels the dialog.
+///
+/// # Errors
+/// Returns [`PlatformError`] if the dialog fails to open.
+pub fn pick_folder() -> Result<Option<PathBuf>, PlatformError> {
+    #[cfg(windows)]
+    {
+        windows::pick_folder_dialog()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos::pick_folder()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::pick_folder()
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        Ok(None)
+    }
+}
+
 /// Shows the OS multi-file picker filtered to image files (`*.jpg`, `*.jpeg`, `*.png`).
 ///
 /// Returns an empty list if the user cancels the dialog.

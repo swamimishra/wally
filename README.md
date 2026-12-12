@@ -26,6 +26,7 @@
 
 - **A new wallpaper every day.** Wally picks a fresh photo each morning and sets it on every screen you have.
 - **Photos from around the world.** It collects Bing's photo of the day from 15 countries, Wikimedia Commons' picture of the day and NASA's astronomy picture of the day. You choose which one becomes your wallpaper.
+- **Your own photos too.** Pick a folder of family or travel photos and Wally turns your desktop into a photo wall, a new memory each day. It only reads the folder and never changes your photos.
 - **Your own library.** Every photo is saved on your computer, so you can browse them, set any one as your wallpaper, and keep your favourites forever. You can add your own pictures too.
 - **Changes through the day if you like.** Wally can switch to another saved photo every 1, 3, 6 or 12 hours, even when you're offline. Use your whole library or only your favourites, in order or shuffled.
 - **You stay in charge.** Pause wallpaper changes when you love the one you have, and hide any photo you don't want to see again. You can unhide it later.

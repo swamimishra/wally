@@ -222,5 +222,14 @@
   "status.unhidden": "« {0} » est de retour dans votre bibliothèque.",
   "status.hide_failed": "Impossible d'enregistrer ce changement : {0}",
   "update.updated_paused": "Bibliothèque mise à jour. Les changements de fond d'écran sont en pause.",
-  "update.only_hidden": "Pas de nouvelles photos aujourd'hui : vous les avez toutes masquées."
+  "update.only_hidden": "Pas de nouvelles photos aujourd'hui : vous les avez toutes masquées.",
+  "source.folder": "Mes dossiers de photos",
+  "settings.folders": "Dossiers de photos",
+  "settings.folders_hint": "Ajoutez un dossier de vos photos pour en faire votre fond d'écran",
+  "settings.folders_count": "{0} photos trouvées. Lues seulement, jamais modifiées.",
+  "settings.folders_add": "Ajouter un dossier",
+  "status.folder_added": "Dossier ajouté. {0} photos trouvées dans vos dossiers.",
+  "status.folder_removed": "Dossier retiré de Wally. Vos photos ne sont pas touchées.",
+  "status.folder_failed": "Impossible d'afficher une photo de vos dossiers : {0}",
+  "update.folder_empty": "Aucune photo trouvée dans vos dossiers de photos."
 }

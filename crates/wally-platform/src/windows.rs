@@ -30,8 +30,8 @@ use windows::{
             Shell::{
                 Common::COMDLG_FILTERSPEC, DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER, DWPOS_FILL,
                 DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE, DesktopWallpaper,
-                FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FileOpenDialog, IDesktopWallpaper,
-                IFileOpenDialog, SIGDN_FILESYSPATH, ShellExecuteW,
+                FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
+                IDesktopWallpaper, IFileOpenDialog, SIGDN_FILESYSPATH, ShellExecuteW,
             },
             WindowsAndMessaging::SW_SHOWNORMAL,
         },
@@ -496,6 +496,40 @@ pub(crate) fn open_url(url: &str) -> Result<(), PlatformError> {
         )));
     }
     Ok(())
+}
+
+pub(crate) fn pick_folder_dialog() -> Result<Option<PathBuf>, PlatformError> {
+    let _com = ComApartmentGuard::initialize()?;
+    // SAFETY: Standard Windows Vista+ File Open COM dialog in folder mode.
+    let dialog: IFileOpenDialog = unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL) }
+        .map_err(|err| PlatformError::Api(format!("CoCreateInstance(FileOpenDialog): {err}")))?;
+    // SAFETY: The title literal lives for the entire dialog call.
+    unsafe {
+        let opts = dialog
+            .GetOptions()
+            .map_err(|err| PlatformError::Api(format!("GetOptions: {err}")))?;
+        dialog
+            .SetOptions(opts | FOS_PICKFOLDERS)
+            .map_err(|err| PlatformError::Api(format!("SetOptions: {err}")))?;
+        dialog
+            .SetTitle(w!("Choose a folder of your photos"))
+            .map_err(|err| PlatformError::Api(format!("SetTitle: {err}")))?;
+        if let Err(err) = dialog.Show(None) {
+            if err.code() == ERROR_CANCELLED.to_hresult() {
+                return Ok(None);
+            }
+            return Err(PlatformError::Api(format!("FileOpenDialog::Show: {err}")));
+        }
+        let item = dialog
+            .GetResult()
+            .map_err(|err| PlatformError::Api(format!("GetResult: {err}")))?;
+        let pwstr = item
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .map_err(|err| PlatformError::Api(format!("GetDisplayName: {err}")))?;
+        let path_res = pwstr.to_string();
+        CoTaskMemFree(Some(pwstr.as_ptr().cast::<c_void>()));
+        Ok(path_res.ok().map(PathBuf::from))
+    }
 }
 
 pub(crate) fn pick_image_files_dialog() -> Result<Vec<PathBuf>, PlatformError> {

@@ -137,6 +137,20 @@ pub(crate) fn open_url(url: &str) -> Result<(), PlatformError> {
     spawn_detached("open", &[url])
 }
 
+pub(crate) fn pick_folder() -> Result<Option<PathBuf>, PlatformError> {
+    const SCRIPT: &str =
+        r#"return POSIX path of (choose folder with prompt "Choose a folder of your photos")"#;
+    match run("osascript", &["-e", SCRIPT]) {
+        Ok(output) => {
+            let path = output.trim();
+            Ok((!path.is_empty()).then(|| PathBuf::from(path)))
+        }
+        // "User canceled. (-128)" is a normal cancel, not an error.
+        Err(PlatformError::Api(msg)) if msg.contains("-128") => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
 pub(crate) fn pick_image_files() -> Result<Vec<PathBuf>, PlatformError> {
     const SCRIPT: &str = r#"set picked to choose file with prompt "Add photos to Wally" of type {"public.jpeg", "public.png"} with multiple selections allowed
 set out to ""

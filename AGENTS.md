@@ -35,6 +35,7 @@ docs/                # ARCHITECTURE.md, DESIGN.md, MACOS_LINUX.md, screenshots/
 | macOS (System Events, launchd) | `crates/wally-platform/src/macos.rs` |
 | Linux desktops and systemd user timer | `crates/wally-platform/src/linux.rs`, `unix.rs`, `templates.rs` |
 | Command-line flags and entry point | `crates/wally-app/src/main.rs` |
+| Your own photo folders: finding photos, choosing the next one | `crates/wally-app/src/folders.rs` (setting it: `apply_next_folder_photo` in `updater.rs`) |
 | Download, apply and rotate (`run_update`, `rotate_next_wallpaper`) | `crates/wally-app/src/updater.rs` |
 | New version notice (`VersionCheck`, `Version`, GitHub release parser) | `crates/wally-core/src/release.rs`; the check itself is `check_for_new_version` in `crates/wally-app/src/updater.rs` |
 | Blurred background fit: draws the picture, keeps only the one in use in `cache/composed/` | `crates/wally-app/src/compose.rs`, layout maths in `crates/wally-core/src/layout.rs` |
@@ -51,7 +52,7 @@ User data lives in the per-user local data folder from the `directories` crate (
 2. **Offline-first startup.** The UI never waits on the network. It paints from `metadata.json` and the pre-sized thumbnails in `cache/thumb/` and `cache/preview/`.
 3. **No ads, no telemetry, no browser or search changes.** Feedback only opens a pre-filled GitHub issue or copies diagnostics. Apart from photo downloads, the only network request is the new-version check: at most once a day, one anonymous request to GitHub's `releases/latest` API, off when `settings.check_for_new_versions` is `false`. Wally never downloads or installs a new version by itself.
 4. **Size and memory budgets.** The Windows release `wally.exe` and the installer each stay under 10 MB (checked in CI). Image handles stay bounded with `BoundedHandleCache`; never decode full-size photos for the thumbnail strip.
-5. **Pruning protects photos.** `CacheManifest::plan_prune` always keeps the active photo, the pinned photo, favourites and My collections.
+5. **Pruning protects photos.** `CacheManifest::plan_prune` always keeps the active photo, the pinned photo, favourites and My collections. Photos in the user's own photo folders are read-only: Wally never writes, moves or deletes them, and `AppStorage::remove_if_exists` refuses any path outside the data folder.
 6. **Crate boundaries.** `wally-core` does no file or network I/O in unit tests. OS-specific code goes in `wally-platform` behind a trait. `wally-app` wires them together.
 7. **Credit every photo.** Keep each photo's author, licence and source page.
 

@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod compose;
+mod folders;
 mod i18n;
 mod icon;
 mod icons;
