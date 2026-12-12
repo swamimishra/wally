@@ -1,0 +1,38 @@
+# Template: the release workflow fills in __VERSION__ and __SHA256_TAR__.
+# Flatpak manifest for Wally. It repackages the prebuilt Linux download from GitHub Releases.
+#
+# Not ready for Flathub yet: inside Flatpak's sandbox Wally can't run the desktop's own
+# wallpaper tools (gsettings, plasma-apply-wallpaperimage, ...). Flathub expects apps to use
+# the wallpaper portal (org.freedesktop.portal.Wallpaper) instead, which Wally doesn't use yet.
+# Build and try it locally with:
+#   flatpak-builder --user --install --force-clean build-dir io.github.swamimishra.Wally.yml
+app-id: io.github.swamimishra.Wally
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: wally
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Show the tray icon.
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: wally
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 wally /app/bin/wally
+      - install -Dm644 wally.png /app/share/icons/hicolor/512x512/apps/io.github.swamimishra.Wally.png
+      - sed -e 's/^Icon=wally$/Icon=io.github.swamimishra.Wally/' wally.desktop > io.github.swamimishra.Wally.desktop
+      - install -Dm644 io.github.swamimishra.Wally.desktop /app/share/applications/io.github.swamimishra.Wally.desktop
+      - install -Dm644 io.github.swamimishra.Wally.metainfo.xml /app/share/metainfo/io.github.swamimishra.Wally.metainfo.xml
+    sources:
+      - type: archive
+        url: https://github.com/swamimishra/wally/releases/download/v__VERSION__/wally-linux-x86_64.tar.gz
+        sha256: __SHA256_TAR__
+        only-arches:
+          - x86_64
+      - type: file
+        path: io.github.swamimishra.Wally.metainfo.xml

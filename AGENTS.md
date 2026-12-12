@@ -14,7 +14,7 @@ crates/
 ├── wally-platform   # OS adapters behind traits (wallpaper, lock screen, scheduler, single instance)
 └── wally-app        # The single `wally` binary: CLI, iced UI, tray icon, updater
 installer/           # Inno Setup 6 script for the Windows installer (wally.iss)
-packaging/           # macOS and Linux packaging files (app bundle, .desktop file)
+packaging/           # .desktop file, Info.plist, winget / Homebrew / Flatpak templates (see packaging/README.md)
 assets/              # Logo (.png, .ico)
 docs/                # ARCHITECTURE.md, DESIGN.md, MACOS_LINUX.md, screenshots/
 .github/workflows/   # ci.yml, release.yml, screenshots.yml
@@ -93,5 +93,5 @@ On Linux, install `libssl-dev` and `pkg-config` first (`sudo apt-get install -y 
 
 - `ci.yml` runs format, Clippy and tests on Windows, macOS and Linux, a `cargo-deny` licence and advisory audit, CLI smoke tests, and the Windows installer build with the 10 MB budget check.
 - `screenshots.yml` takes real screenshots on all three systems and commits them to `docs/screenshots/`.
-- `release.yml` builds every download (Windows installer, `wally.exe` and zip; macOS `.dmg` and zip; Linux `.deb` and `.tar.gz`; `SHA256SUMS.txt`) and publishes a GitHub Release when a tag starting with `v` is pushed.
+- `release.yml` builds every download (Windows installer, `wally.exe` and zip; macOS `.dmg` and zip; Linux `.deb` and `.tar.gz`; `SHA256SUMS.txt`) and publishes a GitHub Release when a tag starting with `v` is pushed. It also fills in the winget, Homebrew and Flatpak files and uploads them as the `install-manifests` artifact; nothing is submitted to those stores automatically.
 - To release: bump the version in `Cargo.toml` (workspace), `Cargo.lock` and `installer/wally.iss`, add the version to `CHANGELOG.md`, merge to `main`, then create a release on GitHub with a new tag such as `v0.5.0` on `main`.

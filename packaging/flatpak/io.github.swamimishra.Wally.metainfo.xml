@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.swamimishra.Wally</id>
+  <name>Wally</name>
+  <summary>A new photo on your desktop every day</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.swamimishra">
+    <name>Swami Mishra</name>
+  </developer>
+  <description>
+    <p>
+      Wally sets a fresh wallpaper every day from Bing (15 countries), Wikimedia Commons and
+      NASA, keeps a library of photos on your computer, and closes when it's done. No ads, no
+      tracking, no sign-up.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.swamimishra.Wally.desktop</launchable>
+  <url type="homepage">https://github.com/swamimishra/wally</url>
+  <url type="bugtracker">https://github.com/swamimishra/wally/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/swamimishra/wally/main/docs/screenshots/linux/home.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="__VERSION__"/>
+  </releases>
+</component>
