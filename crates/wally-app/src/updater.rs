@@ -15,8 +15,8 @@ use ureq::{
 };
 use wally_core::{
     BingMarket, BingParser, BingRequest, CacheManifest, CachedPhoto, CoreError, PhotoEntry,
-    PhotoLicense, PhotoSourceId, PinState, RotationChoice, Settings, apod, iso_date_from_unix_secs,
-    long_date, wikimedia,
+    PhotoLicense, PhotoSourceId, PinState, RotationChoice, Settings, VersionCheck, apod,
+    iso_date_from_unix_secs, long_date, release, wikimedia,
 };
 use wally_platform::{
     PlatformError, default_lock_screen_setter, default_task_scheduler, default_wallpaper_backend,
@@ -475,9 +475,47 @@ fn photos_to_download(first: &PhotoEntry, entries: &[PhotoEntry], keep: usize) -
 
 /// Runs a single update pass and returns an optional human-readable status message.
 ///
+/// Afterwards it also checks for a new Wally version when one is due (at most once a day),
+/// so the notice is ready the next time the window opens, even for people who rarely open it.
+///
 /// # Errors
 /// Returns [`UpdateError`] if fetching, caching, or applying the wallpaper fails.
 pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateError> {
+    let result = run_photo_update(dry_run, force);
+    if !dry_run
+        && let Ok(storage) = AppStorage::open_default()
+        && let Ok(settings) = storage.load_settings()
+    {
+        check_for_new_version(&storage, &settings, current_unix_secs());
+    }
+    result
+}
+
+/// Asks GitHub whether a newer Wally has been published, at most once a day, and saves the
+/// answer in `version-check.json`. Returns what Wally now knows.
+///
+/// Nothing is downloaded or installed, and nothing about the person is sent: it is one
+/// request for the newest release number. Does nothing when the setting is off.
+pub fn check_for_new_version(
+    storage: &AppStorage,
+    settings: &Settings,
+    now_secs: u64,
+) -> VersionCheck {
+    let mut check = storage.load_version_check();
+    if !settings.check_for_new_versions || !check.is_due(now_secs) {
+        return check;
+    }
+    let found = HttpSources::new()
+        .get_text(release::LATEST_RELEASE_API_URL)
+        .and_then(|json| release::parse_latest_release(&json))
+        .map(|latest| latest.version)
+        .ok();
+    check.record(now_secs, found);
+    let _ = storage.save_version_check(&check);
+    check
+}
+
+fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateError> {
     let Some(_guard) = try_acquire_instance_lock(UPDATE_MUTEX_NAME)? else {
         return Ok(Some(tr("update.in_progress").to_owned()));
     };

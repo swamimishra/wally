@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **New version notice:** once a day, Wally asks GitHub whether a newer version is out and, if so, shows a small notice on the Home screen with a **Get it** button that opens the release page. **Not now** hides it until an even newer version comes out. Wally never installs anything by itself, sends nothing about you, and you can turn the check off in Settings → **Tell me about new versions**.
+
 ## [0.5.3] - 2026-12-12
 
 The library fills with every market's photos straight after an upgrade.

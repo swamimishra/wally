@@ -380,6 +380,8 @@ pub struct Settings {
     pub shuffle_rotation: bool,
     /// Screen language code (`"system"`, `"en"`, `"es"`, `"zh-Hans"`, ...).
     pub language: String,
+    /// Check GitHub once a day for a newer version and show a notice (nothing is installed).
+    pub check_for_new_versions: bool,
 }
 
 impl Settings {
@@ -417,6 +419,7 @@ impl Default for Settings {
             rotate_favorites_only: false,
             shuffle_rotation: false,
             language: String::from("system"),
+            check_for_new_versions: true,
         }
     }
 }
