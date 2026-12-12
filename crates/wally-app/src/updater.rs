@@ -76,6 +76,9 @@ const EXTRA_SOURCE_DAYS: u64 = 8;
 /// (Windows stops the task at 15 minutes); the rest are fetched on the next run.
 const DOWNLOAD_BUDGET: Duration = Duration::from_secs(9 * 60);
 const SECS_PER_DAY: u64 = 86_400;
+/// NASA's APOD API is slow; it runs alongside the other sources, so waiting longer costs nothing
+/// when they answer quickly.
+const APOD_TIMEOUT: Duration = Duration::from_secs(40);
 
 struct HttpSources {
     agent: Agent,
@@ -98,9 +101,16 @@ impl HttpSources {
     }
 
     fn get_text(&self, url: &str) -> Result<String, CoreError> {
+        self.get_text_within(url, METADATA_TIMEOUT)
+    }
+
+    fn get_text_within(&self, url: &str, limit: Duration) -> Result<String, CoreError> {
         let mut resp = self
             .agent
             .get(url)
+            .config()
+            .timeout_global(Some(limit))
+            .build()
             .call()
             .map_err(|err| CoreError::Transport(err.to_string()))?;
         resp.body_mut()
@@ -171,7 +181,8 @@ impl HttpSources {
         let end = iso_date_from_unix_secs(now_secs.saturating_sub(SECS_PER_DAY));
         let start =
             iso_date_from_unix_secs(now_secs.saturating_sub(EXTRA_SOURCE_DAYS * SECS_PER_DAY));
-        let body = self.get_text(&apod::range_url(api_key, &start, &end))?;
+        // NASA's API often takes well over 12 seconds to answer a multi-day request.
+        let body = self.get_text_within(&apod::range_url(api_key, &start, &end), APOD_TIMEOUT)?;
         apod::parse_range(&body)
     }
 }
