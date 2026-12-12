@@ -25,7 +25,12 @@ use wally_platform::{
 use crate::storage::{AppStorage, StorageError};
 
 const UPDATE_MUTEX_NAME: &str = "Local\\wally-update";
-const HTTP_TIMEOUT: Duration = Duration::from_secs(12);
+/// Whole-request limit for small Bing JSON metadata calls.
+const METADATA_TIMEOUT: Duration = Duration::from_secs(12);
+/// Whole-request limit for one full-resolution image download (UHD can be several MB).
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+/// Connection limit so an unreachable host fails fast instead of eating the task's time budget.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
 const PREVIEW_MAX_WIDTH: u32 = 1280;
 const THUMB_MAX_WIDTH: u32 = 320;
@@ -68,7 +73,8 @@ impl BingHttpSource {
             .provider(TlsProvider::NativeTls)
             .build();
         let config = Agent::config_builder()
-            .timeout_global(Some(HTTP_TIMEOUT))
+            .timeout_global(Some(METADATA_TIMEOUT))
+            .timeout_connect(Some(CONNECT_TIMEOUT))
             .tls_config(tls)
             .build();
         Self {
@@ -97,53 +103,80 @@ impl BingHttpSource {
 
     /// Probes all global regional Bing hubs across Bing's full 15-day window (`idx=0` & `idx=8`),
     /// returning strictly unique photos sorted newest-first.
+    ///
+    /// All 18 requests run in parallel so a slow network costs one timeout, not eighteen.
     fn fetch_global_15_days(
         &self,
         target_resolution: (u32, u32),
     ) -> Result<Vec<PhotoEntry>, CoreError> {
-        let mut unique: Vec<PhotoEntry> = Vec::new();
-        let mut seen_keys: HashMap<String, usize> = HashMap::new();
-        let mut any_succeeded = false;
-        let mut last_err: Option<CoreError> = None;
+        let pages: Vec<Result<Vec<PhotoEntry>, CoreError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = Settings::GLOBAL_BING_MARKETS
+                .iter()
+                .flat_map(|market| [0usize, 8usize].map(|idx| (*market, idx)))
+                .map(|(market, idx)| {
+                    scope.spawn(move || self.fetch_page(market, idx, target_resolution))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle.join().unwrap_or_else(|_| {
+                        Err(CoreError::Transport(String::from(
+                            "Bing fetch worker panicked",
+                        )))
+                    })
+                })
+                .collect()
+        });
+        merge_unique_pages(pages)
+    }
+}
 
-        for market in Settings::GLOBAL_BING_MARKETS {
-            for idx in [0usize, 8usize] {
-                match self.fetch_page(market, idx, target_resolution) {
-                    Ok(page) => {
-                        any_succeeded = true;
-                        for entry in page {
-                            let key = entry.canonical_media_key();
-                            if let Some(&pos) = seen_keys.get(&key) {
-                                if unique[pos].date < entry.date {
-                                    unique[pos].date.clone_from(&entry.date);
-                                }
-                                if has_richer_title(&unique[pos].title, &entry.title) {
-                                    unique[pos].title = entry.title;
-                                    unique[pos].credit = entry.credit;
-                                    unique[pos].license = entry.license;
-                                }
-                            } else {
-                                seen_keys.insert(key, unique.len());
-                                unique.push(entry);
-                            }
+/// Merges per-market Bing pages (in market priority order) into unique photos, newest first.
+///
+/// # Errors
+/// Returns the last transport/parse error when every page failed.
+fn merge_unique_pages(
+    pages: Vec<Result<Vec<PhotoEntry>, CoreError>>,
+) -> Result<Vec<PhotoEntry>, CoreError> {
+    let mut unique: Vec<PhotoEntry> = Vec::new();
+    let mut seen_keys: HashMap<String, usize> = HashMap::new();
+    let mut any_succeeded = false;
+    let mut last_err: Option<CoreError> = None;
+
+    for page in pages {
+        match page {
+            Ok(page) => {
+                any_succeeded = true;
+                for entry in page {
+                    let key = entry.canonical_media_key();
+                    if let Some(&pos) = seen_keys.get(&key) {
+                        if unique[pos].date < entry.date {
+                            unique[pos].date.clone_from(&entry.date);
                         }
-                    }
-                    Err(err) => {
-                        last_err = Some(err);
+                        if has_richer_title(&unique[pos].title, &entry.title) {
+                            unique[pos].title = entry.title;
+                            unique[pos].credit = entry.credit;
+                            unique[pos].license = entry.license;
+                        }
+                    } else {
+                        seen_keys.insert(key, unique.len());
+                        unique.push(entry);
                     }
                 }
             }
+            Err(err) => last_err = Some(err),
         }
-
-        if !any_succeeded {
-            return Err(last_err.unwrap_or_else(|| {
-                CoreError::Transport(String::from("failed to reach any Bing market endpoint"))
-            }));
-        }
-
-        unique.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
-        Ok(unique)
     }
+
+    if !any_succeeded {
+        return Err(last_err.unwrap_or_else(|| {
+            CoreError::Transport(String::from("failed to reach any Bing market endpoint"))
+        }));
+    }
+
+    unique.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
+    Ok(unique)
 }
 
 fn has_richer_title(current: &str, candidate: &str) -> bool {
@@ -231,35 +264,29 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
         deduplicate_manifest(&storage, &mut manifest);
     }
 
-    for entry in &entries {
-        if let Some(existing) = manifest
-            .items
-            .iter_mut()
-            .find(|item| item.entry.canonical_media_key() == entry.canonical_media_key())
-        {
-            if has_richer_title(&existing.entry.title, &entry.title) {
-                existing.entry.title = entry.title.clone();
-                existing.entry.credit = entry.credit.clone();
-                existing.entry.license = entry.license.clone();
-            }
-            continue;
-        }
-        let cached = match ensure_cached_entry(&storage, &source.agent, entry) {
-            Ok(item) => item,
-            Err(err) => {
-                manifest.record_attempt_failure(now_secs);
-                let _ = storage.save_manifest(&manifest);
-                return Err(err);
-            }
-        };
-        manifest.upsert(cached);
-    }
+    let agent = source.agent.clone();
+    let report = cache_new_entries(&storage, &mut manifest, &entries, &|url| {
+        download_image(&agent, url)
+    });
+
+    // Fail the run only when nothing usable exists for any of today's entries; a single bad
+    // photo is skipped and retried on the next run instead of blocking every future update.
+    let Some(preferred_id) = entries
+        .iter()
+        .find_map(|entry| manifest.find_by_canonical_key(entry))
+        .map(|item| item.entry.id.clone())
+    else {
+        manifest.record_attempt_failure(now_secs);
+        let _ = storage.save_manifest(&manifest);
+        let reason = report.failures.first().map_or_else(
+            || String::from("no photos could be cached"),
+            |(_, err)| err.clone(),
+        );
+        return Err(UpdateError::Core(CoreError::Transport(reason)));
+    };
 
     manifest.record_attempt_success(now_secs, &today_iso);
 
-    let preferred_id = manifest
-        .find_by_canonical_key(&entries[0])
-        .map_or_else(|| entries[0].id.clone(), |item| item.entry.id.clone());
     let mut applied_msg = String::from("Updated library.");
     if manifest.should_auto_apply()
         && let Some(newest) = manifest
@@ -285,6 +312,12 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     manifest.apply_prune(&prune_plan);
     storage.save_manifest(&manifest)?;
 
+    if !report.failures.is_empty() {
+        applied_msg.push_str(&format!(
+            " {} photo(s) could not be downloaded and will be retried next time.",
+            report.failures.len()
+        ));
+    }
     Ok(Some(applied_msg))
 }
 
@@ -506,31 +539,116 @@ fn current_unix_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// Outcome of caching newly discovered entries during one update pass.
+#[derive(Debug, Default)]
+struct CacheReport {
+    /// Number of entries newly added to the manifest.
+    added: usize,
+    /// Entries that failed to download or decode, with the error text.
+    failures: Vec<(String, String)>,
+}
+
+/// Image downloader used by the update pass (swapped for a fake in tests).
+type FetchFn<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, UpdateError>;
+
+/// Downloads and caches every entry not already in `manifest`, skipping failures.
+///
+/// The manifest is saved after each new photo so progress survives the process being
+/// stopped part-way (for example by a scheduler's time limit).
+fn cache_new_entries(
+    storage: &AppStorage,
+    manifest: &mut CacheManifest,
+    entries: &[PhotoEntry],
+    fetch: FetchFn<'_>,
+) -> CacheReport {
+    let mut report = CacheReport::default();
+    for entry in entries {
+        if let Some(existing) = manifest
+            .items
+            .iter_mut()
+            .find(|item| item.entry.canonical_media_key() == entry.canonical_media_key())
+        {
+            if has_richer_title(&existing.entry.title, &entry.title) {
+                existing.entry.title = entry.title.clone();
+                existing.entry.credit = entry.credit.clone();
+                existing.entry.license = entry.license.clone();
+            }
+            continue;
+        }
+        match ensure_cached_entry(storage, entry, fetch) {
+            Ok(cached) => {
+                manifest.upsert(cached);
+                report.added += 1;
+                let _ = storage.save_manifest(manifest);
+            }
+            Err(err) => report.failures.push((entry.id.clone(), err.to_string())),
+        }
+    }
+    report
+}
+
+fn download_image(agent: &Agent, url: &str) -> Result<Vec<u8>, UpdateError> {
+    let mut response = agent
+        .get(url)
+        .config()
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .build()
+        .call()?;
+    Ok(response
+        .body_mut()
+        .with_config()
+        .limit(MAX_IMAGE_BYTES)
+        .read_to_vec()?)
+}
+
+fn decode_file(path: &Path) -> Result<image::DynamicImage, UpdateError> {
+    Ok(image::ImageReader::open(path)?
+        .with_guessed_format()?
+        .decode()?)
+}
+
 fn ensure_cached_entry(
     storage: &AppStorage,
-    agent: &Agent,
     entry: &PhotoEntry,
+    fetch: FetchFn<'_>,
 ) -> Result<CachedPhoto, UpdateError> {
+    let safe_date = sanitize_filename(&entry.date);
     let safe_id = sanitize_filename(&entry.id);
-    let full_rel = format!("cache/full/{}_{safe_id}.jpg", entry.date);
-    let preview_rel = format!("cache/preview/{}_{safe_id}.jpg", entry.date);
-    let thumb_rel = format!("cache/thumb/{}_{safe_id}.jpg", entry.date);
+    let full_rel = format!("cache/full/{safe_date}_{safe_id}.jpg");
+    let preview_rel = format!("cache/preview/{safe_date}_{safe_id}.jpg");
+    let thumb_rel = format!("cache/thumb/{safe_date}_{safe_id}.jpg");
 
     let full_abs = storage.resolve(&full_rel);
-    if !full_abs.exists() {
-        let mut response = agent.get(&entry.image_url).call()?;
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_IMAGE_BYTES)
-            .read_to_vec()?;
-        storage.write_asset(&full_rel, &bytes)?;
-    }
-
     let preview_abs = storage.resolve(&preview_rel);
     let thumb_abs = storage.resolve(&thumb_rel);
-    if !preview_abs.exists() || !thumb_abs.exists() {
-        generate_thumbnails(&full_abs, &preview_abs, &thumb_abs)?;
+
+    // Reuse a file left by an earlier run only if it still decodes; a truncated or corrupt
+    // file is deleted and downloaded again instead of failing every future update.
+    let mut reused = false;
+    if full_abs.exists() {
+        match decode_file(&full_abs) {
+            Ok(img) => {
+                reused = true;
+                if !preview_abs.exists() || !thumb_abs.exists() {
+                    write_resized_jpeg(&img, PREVIEW_MAX_WIDTH, &preview_abs)?;
+                    write_resized_jpeg(&img, THUMB_MAX_WIDTH, &thumb_abs)?;
+                }
+            }
+            Err(_) => {
+                storage.remove_if_exists(&full_rel);
+                storage.remove_if_exists(&preview_rel);
+                storage.remove_if_exists(&thumb_rel);
+            }
+        }
+    }
+
+    if !reused {
+        let bytes = fetch(&entry.image_url)?;
+        // Validate before writing so a bad download never lands in the cache.
+        let img = image::load_from_memory(&bytes)?;
+        storage.write_asset(&full_rel, &bytes)?;
+        write_resized_jpeg(&img, PREVIEW_MAX_WIDTH, &preview_abs)?;
+        write_resized_jpeg(&img, THUMB_MAX_WIDTH, &thumb_abs)?;
     }
 
     Ok(CachedPhoto {
@@ -618,5 +736,156 @@ mod tests {
         assert_eq!(reloaded.height(), 180);
 
         let _ = fs::remove_dir_all(dir);
+    }
+
+    fn bing_entry(date: &str, slug: &str, market: &str, title: &str) -> PhotoEntry {
+        PhotoEntry {
+            id: format!("{}_{market}", date.replace('-', "")),
+            date: date.to_owned(),
+            source: PhotoSourceId::Bing,
+            title: title.to_owned(),
+            location: None,
+            credit: String::from("Microsoft Bing"),
+            image_url: format!("https://www.bing.com/th?id=OHR.{slug}_EN-US1_UHD.jpg"),
+            license: PhotoLicense {
+                label: String::from("test"),
+                source_url: None,
+            },
+        }
+    }
+
+    fn jpeg_bytes() -> Vec<u8> {
+        let img = image::DynamicImage::new_rgb8(64, 36);
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, ImageFormat::Jpeg)
+            .expect("encode jpeg");
+        out.into_inner()
+    }
+
+    fn temp_storage(tag: &str) -> (AppStorage, PathBuf) {
+        let root = std::env::temp_dir().join(format!("wally-upd-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("create temp root");
+        (AppStorage::from_root(root.clone()), root)
+    }
+
+    fn transport(msg: &str) -> UpdateError {
+        UpdateError::Core(CoreError::Transport(msg.to_owned()))
+    }
+
+    #[test]
+    fn merge_dedupes_across_markets_and_keeps_richest_title() {
+        let pages = vec![
+            Ok(vec![bing_entry("2026-12-07", "Alps", "en-US", "")]),
+            Err(CoreError::Transport(String::from("one market down"))),
+            Ok(vec![
+                bing_entry("2026-12-08", "Alps", "de-DE", "Winter Ridge"),
+                bing_entry("2026-12-06", "Dunes", "de-DE", "Dunes"),
+            ]),
+        ];
+        let merged = merge_unique_pages(pages).expect("one market is enough");
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].title, "Winter Ridge");
+        assert_eq!(merged[0].date, "2026-12-08");
+        assert_eq!(merged[1].title, "Dunes");
+    }
+
+    #[test]
+    fn merge_fails_only_when_every_market_fails() {
+        let pages = vec![
+            Err(CoreError::Transport(String::from("a"))),
+            Err(CoreError::Transport(String::from("b"))),
+        ];
+        let err = merge_unique_pages(pages).expect_err("all failed");
+        assert!(err.to_string().contains('b'));
+    }
+
+    #[test]
+    fn one_failed_download_does_not_stop_the_others() {
+        let (storage, root) = temp_storage("skip");
+        let mut manifest = CacheManifest::default();
+        let entries = vec![
+            bing_entry("2026-12-08", "Broken", "en-US", "Broken"),
+            bing_entry("2026-12-07", "Good", "en-US", "Good"),
+        ];
+        let good = jpeg_bytes();
+        let fetch = |url: &str| {
+            if url.contains("Broken") {
+                Err(transport("404"))
+            } else {
+                Ok(good.clone())
+            }
+        };
+
+        let report = cache_new_entries(&storage, &mut manifest, &entries, &fetch);
+        assert_eq!(report.added, 1);
+        assert_eq!(report.failures.len(), 1);
+        assert_eq!(manifest.items.len(), 1);
+        assert_eq!(manifest.items[0].entry.title, "Good");
+        // Progress is saved even before the pass finishes.
+        assert_eq!(storage.load_manifest().expect("saved").items.len(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_image_bytes_are_never_written_to_the_cache() {
+        let (storage, root) = temp_storage("invalid");
+        let entry = bing_entry("2026-12-08", "Html", "en-US", "Html");
+        let fetch = |_: &str| Ok(b"<html>error page</html>".to_vec());
+
+        assert!(ensure_cached_entry(&storage, &entry, &fetch).is_err());
+        assert!(
+            !root
+                .join("cache/full")
+                .join("2026-12-08_20261208_en-US.jpg")
+                .exists()
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn corrupt_file_from_earlier_run_is_downloaded_again() {
+        let (storage, root) = temp_storage("corrupt");
+        let entry = bing_entry("2026-12-08", "Truncated", "en-US", "Truncated");
+        let full_rel = "cache/full/2026-12-08_20261208_en-US.jpg";
+        storage
+            .write_asset(full_rel, b"\xff\xd8 truncated")
+            .expect("seed corrupt file");
+
+        let good = jpeg_bytes();
+        let calls = std::cell::Cell::new(0);
+        let fetch = |_: &str| {
+            calls.set(calls.get() + 1);
+            Ok(good.clone())
+        };
+        let cached = ensure_cached_entry(&storage, &entry, &fetch).expect("recovers");
+        assert_eq!(calls.get(), 1);
+        assert_eq!(
+            fs::read(storage.resolve(full_rel)).expect("rewritten"),
+            good
+        );
+        assert!(
+            storage
+                .resolve(cached.thumb_path.as_deref().unwrap())
+                .exists()
+        );
+
+        // A valid file is reused without downloading again.
+        let _ = ensure_cached_entry(&storage, &entry, &fetch).expect("reuses");
+        assert_eq!(calls.get(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unsafe_dates_cannot_escape_the_cache_folder() {
+        let (storage, root) = temp_storage("traversal");
+        let mut entry = bing_entry("2026-12-08", "Evil", "en-US", "Evil");
+        entry.date = String::from("../../outside");
+        let good = jpeg_bytes();
+        let cached =
+            ensure_cached_entry(&storage, &entry, &|_: &str| Ok(good.clone())).expect("cached");
+        assert!(cached.full_path.starts_with("cache/full/"));
+        assert!(!cached.full_path.contains(".."));
+        let _ = fs::remove_dir_all(root);
     }
 }
