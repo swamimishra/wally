@@ -1673,11 +1673,17 @@ impl WallyApp {
                 ))
                 .padding([7, 9])
                 .style(pill_button_style(p, false))
-                .on_press(Message::ToggleFavorite(sel_id.clone())),
+                .on_press_maybe(
+                    (selected.entry.source != PhotoSourceId::Folder)
+                        .then(|| Message::ToggleFavorite(sel_id.clone())),
+                ),
                 button(text(tr("library.hide")).size(12))
                     .padding([7, 10])
                     .style(pill_button_style(p, false))
-                    .on_press(Message::HidePhoto(sel_id.clone())),
+                    .on_press_maybe(
+                        (selected.entry.source != PhotoSourceId::Folder)
+                            .then(|| Message::HidePhoto(sel_id.clone())),
+                    ),
             ]
             .spacing(6)
             .align_y(Alignment::Center);

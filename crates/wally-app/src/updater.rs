@@ -527,20 +527,9 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
     let now_secs = current_unix_secs();
     let today_iso = iso_date_from_unix_secs(now_secs);
 
-    let scope = fetch_scope(&settings);
-    if !dry_run
-        && let Some(reason) =
-            manifest.should_skip_update_for_scope(now_secs, &today_iso, force, &scope)
-    {
-        let rot_hours = settings.rotation_interval.hours();
-        if !settings.pause_changes && rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
-            return rotate_next_wallpaper(&storage, &mut manifest, &settings);
-        }
-        return Ok(Some(trf("update.skipped", &[&reason])));
-    }
-
     // Photos from the user's own folders need no network, so the day's photo changes first,
-    // once a day (or when asked), even when the online sources can't be reached.
+    // once a day (or when asked), even when the online update is skipped or can't reach the
+    // online sources.
     let mut folder_msg = None;
     if settings.source == PhotoSourceId::Folder
         && !dry_run
@@ -551,6 +540,18 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
         folder_msg = apply_next_folder_photo(&storage, &mut manifest, &settings)?;
         manifest.folder_last_date = Some(today_iso.clone());
         storage.save_manifest(&manifest)?;
+    }
+
+    let scope = fetch_scope(&settings);
+    if !dry_run
+        && let Some(reason) =
+            manifest.should_skip_update_for_scope(now_secs, &today_iso, force, &scope)
+    {
+        let rot_hours = settings.rotation_interval.hours();
+        if !settings.pause_changes && rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
+            return rotate_next_wallpaper(&storage, &mut manifest, &settings);
+        }
+        return Ok(folder_msg.or_else(|| Some(trf("update.skipped", &[&reason]))));
     }
 
     let backend = default_wallpaper_backend()?;
