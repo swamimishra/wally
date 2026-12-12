@@ -16,7 +16,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.0** and
 | Add your own pictures | ✅ |
 | Switch to another saved photo every 1, 3, 6 or 12 hours, even offline | ✅ |
 | Rotate through only your favourites, in order or shuffled | ✅ |
-| The same photo on your lock screen | ✅ Windows · 🟡 GNOME on Linux only |
+| The same photo on your lock screen | ✅ Windows · ✅ GNOME, KDE Plasma, Cinnamon on Linux · macOS uses your desktop picture |
 | No memory used while you work, or a small icon near the clock if you prefer | ✅ |
 | Light and dark look that follows your system | ✅ |
 | The app in English, Spanish, French, German, Portuguese, Hindi, Japanese or Simplified Chinese | ✅ (machine-made translations; corrections welcome) |
@@ -88,7 +88,7 @@ flowchart LR
 | UHD or 1080p selection | ✅ | Picks `_UHD.jpg` when the largest monitor is above 1920x1080. |
 | Default Bing market | ✅ | Settings → **Default Bing market** picks which market's photo becomes the wallpaper; every market's photos still go in the library. |
 | Wikimedia Commons Picture of the Day | ✅ | No key. Keeps author, licence and file page (`wally-core/src/wikimedia.rs`). Closes [#7](https://github.com/swamimishra/wally/issues/7). |
-| NASA Astronomy Picture of the Day | ✅ | Shared `DEMO_KEY` by default, optional personal key in Settings. Videos skipped; copyright or public-domain credit kept (`wally-core/src/apod.rs`). |
+| NASA Astronomy Picture of the Day | ✅ | Shared `DEMO_KEY` by default, optional personal key in Settings. When NASA's API is down, Wally reads each day's page on the APOD website instead. Videos skipped; copyright or public-domain credit kept (`wally-core/src/apod.rs`). |
 | Wallpaper source and "fill library from every source" | ✅ | Pick the source for your wallpaper; by default the library collects from all three. |
 | Unsplash, Pexels | ❌ | Left out: they need a registered developer key and have attribution and hotlinking rules that don't fit a keyless app. |
 
@@ -97,11 +97,11 @@ flowchart LR
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
 | Set wallpaper on every monitor | ✅ | Windows `IDesktopWallpaper` (`wally-platform/src/windows.rs`). |
-| Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center, Span (`FitMode`; macOS sets the picture without a fit mode). |
-| Lock screen sync | ✅ | Optional, Windows WinRT `LockScreen` API (64-bit builds). |
+| Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center, Span (`FitMode`) on Windows, macOS and most Linux desktops. On macOS, Tile shows the picture centered, because macOS has no tiling. |
+| Lock screen sync | ✅ | Optional. Windows WinRT `LockScreen` API (64-bit builds); GNOME, KDE Plasma and Cinnamon on Linux, or the wallpaper portal where the desktop offers it. macOS doesn't let apps set a separate lock screen picture. |
 | Auto-rotate through cached photos | ✅ | Daily, or every 1, 3, 6 or 12 hours via Task Scheduler repetition; works offline. |
 | Shuffle favorites | ✅ | With auto-rotate on, **Rotate favorites only** limits it to your favorites and **Shuffle** picks the next photo at random (never the current one). Needs at least two favorites. |
-| macOS and Linux backends | 🟡 | New and built in CI, not yet tried on many real desktops. macOS: every desktop via System Events, launchd for background updates, no fit modes or lock screen. Linux: GNOME, Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway or `feh`; systemd user timer; lock screen on GNOME only. See [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md). |
+| macOS and Linux backends | ✅ | macOS: every display through the system's own wallpaper call (System Events as a fallback), all fit modes, launchd for background updates. Linux: GNOME, Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway, `feh`, and the desktop's wallpaper portal for anything else and inside Flatpak; systemd user timer. Tested on real XFCE and GNOME Shell desktops and on GitHub's Mac machines by the **Desktop test** workflow. See [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md). |
 
 ## Background and system
 

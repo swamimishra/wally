@@ -117,6 +117,86 @@ pub fn parse_day_page(html: &str, iso_date: &str) -> Result<PhotoEntry, CoreErro
         reason: reason.to_owned(),
     };
     let lower = html.to_ascii_lowercase();
+    // A missing or moved page redirects to NASA's APOD home page, which shows another day's
+    // picture. Only accept a page that names the day we asked for.
+    let (year, month, day) =
+        crate::parse_iso_date(iso_date).ok_or_else(|| parse_err("bad date"))?;
+    let month_name = MONTHS
+        .get(usize::try_from(month - 1).unwrap_or(usize::MAX))
+        .ok_or_else(|| parse_err("bad date"))?;
+    // APOD writes dates like "2026 December 5"; accept "05" too.
+    let text = collapse_text(&lower);
+    let names_day = [format!("{year} {month_name} {day}"), format!("{year} {month_name} {day:02}")]
+        .iter()
+        .any(|d| text.contains(&d.to_ascii_lowercase()));
+    if !names_day {
+        return Err(parse_err("the page is not for the day asked for"));
+    }
+    let image_url = [rec.hdurl.as_str(), rec.url.as_str()]
+                .into_iter()
+                .map(|u| u.replacen("http://", "https://", 1))
+                .find(|u| is_still_image(u))?;
+            let page = apod_page(&rec.date);
+            let copyright = rec
+                .copyright
+                .as_deref()
+                .map(|c| c.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|c| !c.is_empty());
+            let (label, credit) = match copyright {
+                Some(owner) => (format!("© {owner}"), owner),
+                None => (String::from("Public domain (NASA)"), String::from("NASA")),
+            };
+            Some(PhotoEntry {
+                id: rec.date.clone(),
+                date: rec.date,
+                source: PhotoSourceId::NasaApod,
+                title: rec.title.trim().to_owned(),
+                location: None,
+                credit,
+                image_url,
+                license: PhotoLicense {
+                    label,
+                    source_url: page,
+                },
+                markets: Vec::new(),
+            })
+        })
+        .collect();
+
+    if entries.is_empty() {
+        return Err(CoreError::Parse {
+            source_name: "NASA APOD",
+            reason: String::from("no still images in the requested days"),
+        });
+    }
+    entries.sort_by(|a, b| b.date.cmp(&a.date));
+    Ok(entries)
+}
+
+/// Reads one day's APOD web page, used when NASA's API is down or slow.
+///
+/// The page gives the full-size picture as a link to `image/...`, the title in the page
+/// title, and the credit (with "Copyright" when the picture isn't public domain).
+///
+/// # Errors
+/// Returns [`CoreError::Parse`] when the page holds no still image (for example a video day).
+pub fn parse_day_page(html: &str, iso_date: &str) -> Result<PhotoEntry, CoreError> {
+    let parse_err = |reason: &str| CoreError::Parse {
+        source_name: "NASA APOD",
+        reason: reason.to_owned(),
+    };
+    let lower = html.to_ascii_lowercase();
+    // A missing or moved page redirects to NASA's APOD home page, which shows another day's
+    // picture. Only accept a page that names the day we asked for.
+    let (year, month, day) =
+        crate::parse_iso_date(iso_date).ok_or_else(|| parse_err("bad date"))?;
+    let month_name = MONTHS
+        .get(usize::try_from(month - 1).unwrap_or(usize::MAX))
+        .ok_or_else(|| parse_err("bad date"))?;
+    let day_text = format!("{year} {month_name} {day}").to_ascii_lowercase();
+    if !collapse_text(&lower).contains(&day_text) {
+        return Err(parse_err("the page is not for the day asked for"));
+    }
     let image_url = ["href=\"image/", "src=\"image/"]
         .iter()
         .find_map(|marker| {
@@ -178,6 +258,21 @@ pub fn parse_day_page(html: &str, iso_date: &str) -> Result<PhotoEntry, CoreErro
         markets: Vec::new(),
     })
 }
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 fn strip_tags(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
@@ -289,6 +384,10 @@ mod tests {
         let video = r#"<title>APOD: 2026 December 11 - Sun</title>
 <iframe src="https://www.youtube.com/embed/abc"></iframe><center>Video Credit: NASA</center>"#;
         assert!(parse_day_page(video, "2026-12-11").is_err());
+        assert!(
+            parse_day_page(PAGE, "2026-12-11").is_err(),
+            "a page for another day (such as the home page after a redirect) is refused"
+        );
     }
 
     #[test]

@@ -78,12 +78,16 @@ On Linux, install `libssl-dev` and `pkg-config` first (`sudo apt-get install -y 
 | `--install-task` / `--uninstall-task` | Turns daily background updates on or off (Task Scheduler, launchd or systemd) |
 | `--enable-tray <true\|false>` | Saves the tray preference |
 | `--minimized` | Starts hidden in the tray when tray mode is on |
+| `--set-wallpaper <FILE>` | Hidden, for testing: sets that picture as the wallpaper right away |
+| `--fit <MODE>` | With `--set-wallpaper`: Fill, Fit, Stretch, Tile, Center or Span |
+| `--lock-screen` | With `--set-wallpaper`: also sets the lock screen |
 
 ## Conventions
 
 - Commit messages and pull request titles say what changes for the user, in plain English.
 - Add `///` doc comments on public items and a short "why" comment on anything non-obvious.
 - Add or update unit tests when you change parsers, cache rules or rotation.
+- When you change macOS or Linux wallpaper code, check the **Desktop test** workflow (`.github/workflows/desktop-test.yml`): it sets real wallpapers on macOS and an XFCE desktop and uploads screenshots.
 - Check both the light and dark themes when you change `ui.rs`.
 - Never put user-facing text straight in the UI code. Add a key to `crates/wally-app/locales/en.json` and the same key to every other language file, then use `tr("key")` or `trf("key", &[&value])`. A test fails if any language is missing a key or a `{0}` placeholder. Command-line output stays in English.
 - Update [FEATURES.md](FEATURES.md), [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md) in the same pull request as any change people can see.

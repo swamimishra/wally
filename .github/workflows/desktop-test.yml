@@ -199,3 +199,14 @@ jobs:
           probe "API five days" "https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&start_date=$start&end_date=$day&thumbs=false"
           probe "Website page" "https://apod.nasa.gov/apod/ap$short.html"
           grep -oiE 'href="image/[^"]+"' /tmp/body | head -2 || echo "no picture link on the page"
+          echo "--- where the dated page sends you"
+          curl -sI --max-time 30 "https://apod.nasa.gov/apod/ap$short.html" | grep -iE "^(HTTP|location)"
+          curl -sI --max-time 30 "https://apod.nasa.gov/apod/astropix.html" | grep -iE "^(HTTP|location)"
+          echo "--- what the new APOD page holds"
+          curl -sL --max-time 60 -o /tmp/apod.html "https://science.nasa.gov/apod/"
+          wc -c /tmp/apod.html
+          grep -oE '<title>[^<]*</title>' /tmp/apod.html | head -1
+          grep -oE '(src|href|content)="[^"]+\.(jpg|jpeg|png)[^"]*"' /tmp/apod.html | sort -u | head -12
+          grep -oE 'href="[^"]*apod[^"]*"' /tmp/apod.html | sort -u | head -25
+          grep -oE '"(datePublished|dateModified)"[^,]*' /tmp/apod.html | head -3
+          grep -oiE '(Image )?Credit[^<]{0,120}' /tmp/apod.html | head -3
