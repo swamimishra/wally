@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **NASA pictures when NASA's API is down:** the API has been answering 503 (NASA's gateway can't reach it) and the old APOD site now redirects to science.nasa.gov, so Wally falls back to the APOD feed there.
 - The lock screen setting names the desktops it works on.
+- **New XFCE desktops:** on a brand-new XFCE profile, which has no background settings yet, Wally now creates them for every monitor and workspace instead of failing.
 
 ### Changed
 - 20 more tests for the library (favourites, order, backoff, saved files), merging photos from several sources, and the NASA feed reader.

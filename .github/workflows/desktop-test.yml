@@ -145,7 +145,7 @@ jobs:
       - name: Install build and desktop packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libssl-dev pkg-config xvfb xfdesktop4 xfwm4 xfce4-panel xfconf dbus-x11 imagemagick
+          sudo apt-get install -y libssl-dev pkg-config xvfb x11-xserver-utils xfdesktop4 xfwm4 xfce4-panel xfconf dbus-x11 imagemagick
 
       - name: Build Wally
         run: cargo build --release -p wally-app

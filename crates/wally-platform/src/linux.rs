@@ -11,8 +11,9 @@ use crate::{
     LockScreenSetter, PlatformError, TaskScheduler, WallpaperBackend,
     templates::{
         PORTAL_DEST, PortalTarget, SYSTEMD_UNIT, build_systemd_units, feh_flag, file_uri,
-        gnome_picture_option, kde_lock_screen_args, parse_xrandr_largest, portal_gdbus_args,
-        portal_response_code, portal_token, sway_mode, xfce_image_style,
+        gnome_picture_option, kde_lock_screen_args, parse_xrandr_connected, parse_xrandr_largest,
+        portal_gdbus_args, portal_response_code, portal_token, sway_mode, xfce_image_style,
+        xfce_new_image_props,
     },
     unix::{command_exists, run, spawn_detached, utf8_path, write_file},
 };
@@ -253,33 +254,47 @@ fn set_gsettings_background(
 
 fn set_xfce_background(path: &str, fit_mode: FitMode) -> Result<(), PlatformError> {
     let props = run("xfconf-query", &["-c", "xfce4-desktop", "-l"])?;
-    let image_props: Vec<&str> = props
+    let mut image_props: Vec<String> = props
         .lines()
         .map(str::trim)
         .filter(|prop| prop.ends_with("/last-image"))
+        .map(str::to_owned)
         .collect();
+    // A fresh XFCE profile has no background settings until someone opens Desktop Settings,
+    // so create them (`-n`) for every monitor and workspace.
+    let create = image_props.is_empty();
+    if create {
+        let monitors = run("xrandr", &["--current"])
+            .map(|out| parse_xrandr_connected(&out))
+            .unwrap_or_default();
+        let workspaces = run(
+            "xfconf-query",
+            &["-c", "xfwm4", "-p", "/general/workspace_count"],
+        )
+        .ok()
+        .and_then(|out| out.trim().parse().ok())
+        .unwrap_or(4);
+        image_props = xfce_new_image_props(&monitors, workspaces);
+    }
     if image_props.is_empty() {
         return Err(PlatformError::Api(String::from(
             "XFCE reported no desktop backgrounds to update",
         )));
     }
-    for prop in image_props {
-        run(
-            "xfconf-query",
-            &["-c", "xfce4-desktop", "-p", prop, "-s", path],
-        )?;
+    for prop in &image_props {
+        let mut args = vec!["-c", "xfce4-desktop", "-p", prop.as_str()];
+        if create {
+            args.extend(["-n", "-t", "string"]);
+        }
+        args.extend(["-s", path]);
+        run("xfconf-query", &args)?;
         let style_prop = prop.replace("/last-image", "/image-style");
-        let _ = run(
-            "xfconf-query",
-            &[
-                "-c",
-                "xfce4-desktop",
-                "-p",
-                style_prop.as_str(),
-                "-s",
-                xfce_image_style(fit_mode),
-            ],
-        );
+        let mut style_args = vec!["-c", "xfce4-desktop", "-p", style_prop.as_str()];
+        if create {
+            style_args.extend(["-n", "-t", "int"]);
+        }
+        style_args.extend(["-s", xfce_image_style(fit_mode)]);
+        let _ = run("xfconf-query", &style_args);
     }
     Ok(())
 }

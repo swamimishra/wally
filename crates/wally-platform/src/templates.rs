@@ -189,6 +189,41 @@ pub(crate) fn parse_xrandr_largest(output: &str) -> Option<(u32, u32)> {
         .max_by_key(|(w, h)| u64::from(*w) * u64::from(*h))
 }
 
+/// Names of connected outputs in `xrandr --current` output, e.g. `["eDP-1", "HDMI-1"]`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn parse_xrandr_connected(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter(|line| line.contains(" connected"))
+        .filter_map(|line| line.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// XFCE background properties to create on a fresh profile, where xfdesktop hasn't written
+/// any yet: one `last-image` per monitor and workspace. With no monitor names, uses XFCE's
+/// older `monitor0` name.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn xfce_new_image_props(monitors: &[String], workspaces: u32) -> Vec<String> {
+    let fallback = [String::from("0")];
+    let names = if monitors.is_empty() {
+        &fallback[..]
+    } else {
+        monitors
+    };
+    names
+        .iter()
+        .filter(|name| {
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+        .flat_map(|name| {
+            (0..workspaces.clamp(1, 32))
+                .map(move |ws| format!("/backdrop/screen0/monitor{name}/workspace{ws}/last-image"))
+        })
+        .collect()
+}
+
 /// Largest `Resolution: W x H` in `system_profiler SPDisplaysDataType` output.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn parse_system_profiler_largest(output: &str) -> Option<(u32, u32)> {
@@ -472,5 +507,27 @@ mod tests {
             assert!(!sway_mode(fit).is_empty());
             assert!(feh_flag(fit).starts_with("--bg-"));
         }
+    }
+
+    #[test]
+    fn xfce_fresh_profile_gets_a_background_per_monitor_and_workspace() {
+        let xrandr = "Screen 0: minimum 8 x 8\neDP-1 connected primary 1920x1080+0+0\nHDMI-1 disconnected\nDP-2 connected 2560x1440+1920+0\n";
+        let monitors = parse_xrandr_connected(xrandr);
+        assert_eq!(monitors, ["eDP-1", "DP-2"]);
+        let props = xfce_new_image_props(&monitors, 2);
+        assert_eq!(
+            props,
+            [
+                "/backdrop/screen0/monitoreDP-1/workspace0/last-image",
+                "/backdrop/screen0/monitoreDP-1/workspace1/last-image",
+                "/backdrop/screen0/monitorDP-2/workspace0/last-image",
+                "/backdrop/screen0/monitorDP-2/workspace1/last-image",
+            ]
+        );
+        assert_eq!(
+            xfce_new_image_props(&[], 0),
+            ["/backdrop/screen0/monitor0/workspace0/last-image"]
+        );
+        assert!(xfce_new_image_props(&[String::from("bad/name")], 1).is_empty());
     }
 }
