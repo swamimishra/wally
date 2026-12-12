@@ -24,6 +24,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.0** and
 | Each photo's photographer and licence shown | ✅ |
 | Windows installer, no administrator password needed | ✅ |
 | macOS and Linux apps | 🟡 New; works in testing, not yet tried on many computers |
+| Install with one command (winget, Homebrew, Flatpak) | 🗓️ Files ready, not yet published |
 | Send feedback or report a problem on GitHub, with no tracking | ✅ |
 
 ## Technical details
@@ -72,9 +73,10 @@ flowchart LR
     SHIP --> D2[Portable exe and SHA256 sums ✅]
     SHIP --> D3[CI size budget under 10 MB ✅]
     SHIP --> D4[macOS and Linux downloads ✅]
+    SHIP --> D5[winget, Homebrew, Flatpak 🟡]
 
     classDef partial stroke-dasharray: 5 5;
-    class A4 partial;
+    class A4,D5 partial;
 ```
 
 ## Photo sources
@@ -136,5 +138,6 @@ flowchart LR
 | Windows installer | ✅ | Per-user Inno Setup wizard with shortcuts and clean uninstall (`installer/wally.iss`). |
 | Portable build and checksums | ✅ | Releases ship `wally.exe`, a zip and `SHA256SUMS.txt`. |
 | macOS and Linux downloads | ✅ | Every `v*` tag builds a universal `.dmg` and zip, a `.deb` and a `.tar.gz` (`.github/workflows/release.yml`). |
+| One-line installs (winget, Homebrew, Flatpak) | 🟡 | winget manifests and a Homebrew cask are ready and filled in by each release (`packaging/`), but not submitted yet. The Flatpak manifest is a draft: Flathub needs the wallpaper portal first. See [packaging/README.md](packaging/README.md). |
 | Real screenshots | ✅ | Taken on all three systems by `.github/workflows/screenshots.yml`. |
 | CI quality gates | ✅ | fmt, clippy, tests, `cargo-deny`, Dependabot, and a 10 MB size budget for the exe and installer. |

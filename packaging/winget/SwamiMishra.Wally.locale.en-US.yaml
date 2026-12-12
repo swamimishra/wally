@@ -1,0 +1,23 @@
+# Template: the release workflow fills in __VERSION__.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: SwamiMishra.Wally
+PackageVersion: __VERSION__
+PackageLocale: en-US
+Publisher: Swami Mishra
+PublisherUrl: https://github.com/swamimishra
+PublisherSupportUrl: https://github.com/swamimishra/wally/issues
+PackageName: Wally
+PackageUrl: https://github.com/swamimishra/wally
+License: MIT
+LicenseUrl: https://github.com/swamimishra/wally/blob/main/LICENSE
+ShortDescription: A new photo on your desktop every day, with no ads and 0 MB idle RAM.
+Description: Wally sets a fresh wallpaper every day from Bing (15 countries), Wikimedia Commons and NASA, keeps a library of photos on your computer, and closes when it's done.
+Tags:
+  - wallpaper
+  - background
+  - bing
+  - photo
+  - nasa
+ReleaseNotesUrl: https://github.com/swamimishra/wally/releases/tag/v__VERSION__
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

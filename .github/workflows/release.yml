@@ -236,6 +236,31 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - uses: actions/checkout@v7
+        with:
+          path: source
+
+      # Fills in the winget, Homebrew and Flatpak files with this release's version and
+      # checksums. They are uploaded for review only; nothing is sent to winget, Homebrew
+      # or Flathub.
+      - name: Fill in install manifests
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            ver="${GITHUB_REF_NAME#v}"
+          else
+            ver=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' source/Cargo.toml | head -1)
+          fi
+          source/packaging/render-manifests.sh "$ver" release-assets install-manifests
+          find install-manifests -type f -print
+
+      - name: Upload install manifests
+        uses: actions/upload-artifact@v7
+        with:
+          name: install-manifests
+          path: install-manifests
+          if-no-files-found: error
+
       - name: Publish GitHub Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
