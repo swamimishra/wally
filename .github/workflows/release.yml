@@ -11,6 +11,8 @@ on:
       - ".github/workflows/release.yml"
       - "packaging/**"
       - "installer/**"
+  # Lets you test-build every package from the Actions tab without publishing.
+  workflow_dispatch:
 
 permissions:
   contents: write
