@@ -353,8 +353,8 @@ impl WallyApp {
         let mut app = Self {
             storage,
             settings,
+            selected_idx: active_index(&manifest),
             manifest,
-            selected_idx: 0,
             active_panel: ActivePanel::Home,
             library_tab: LibraryTab::Themes,
             feedback_category: FeedbackCategory::Bug,
@@ -568,8 +568,8 @@ impl WallyApp {
                         if let Some(storage) = &self.storage
                             && let Ok(manifest) = storage.load_manifest()
                         {
+                            self.selected_idx = active_index(&manifest);
                             self.manifest = manifest;
-                            self.selected_idx = 0;
                             self.image_cache.clear();
                             self.warm_visible_handles();
                         }
@@ -660,15 +660,7 @@ impl WallyApp {
                         &self.settings,
                     ) {
                         Ok(Some(msg)) => {
-                            if let Some(active) = &self.manifest.active_id
-                                && let Some(pos) = self
-                                    .manifest
-                                    .items
-                                    .iter()
-                                    .position(|i| &i.entry.id == active)
-                            {
-                                self.selected_idx = pos;
-                            }
+                            self.selected_idx = active_index(&self.manifest);
                             self.warm_visible_handles();
                             self.status = msg;
                         }
@@ -1975,11 +1967,59 @@ fn rotation_tick_stream() -> impl iced::futures::Stream<Item = ()> {
     })
 }
 
+/// Position of the photo that is the desktop wallpaper, so the home card shows it (with every
+/// market in the library, the newest photo is often another country's). Falls back to the
+/// newest photo.
+fn active_index(manifest: &CacheManifest) -> usize {
+    manifest
+        .active_id
+        .as_deref()
+        .and_then(|active| {
+            manifest
+                .items
+                .iter()
+                .position(|item| item.entry.id == active)
+        })
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn home_card_opens_on_the_current_wallpaper() {
+        let photo = |id: &str| CachedPhoto {
+            entry: wally_core::PhotoEntry {
+                id: id.to_owned(),
+                date: String::from("2026-12-12"),
+                source: PhotoSourceId::Bing,
+                title: String::new(),
+                location: None,
+                credit: String::new(),
+                image_url: format!("https://www.bing.com/th?id=OHR.{id}.jpg"),
+                license: wally_core::PhotoLicense {
+                    label: String::from("test"),
+                    source_url: None,
+                },
+                markets: Vec::new(),
+            },
+            full_path: format!("{id}.jpg"),
+            preview_path: None,
+            thumb_path: None,
+        };
+        let mut manifest = CacheManifest {
+            items: vec![photo("ja"), photo("us"), photo("de")],
+            ..CacheManifest::default()
+        };
+        assert_eq!(active_index(&manifest), 0);
+        manifest.active_id = Some(String::from("us"));
+        assert_eq!(active_index(&manifest), 1);
+        manifest.active_id = Some(String::from("gone"));
+        assert_eq!(active_index(&manifest), 0);
+    }
 
     #[test]
     fn bounded_handle_cache_evicts_oldest_entries_at_capacity() {
