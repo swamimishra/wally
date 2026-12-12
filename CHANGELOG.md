@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+The first published release since 0.3.2, so it also includes everything listed under 0.4.0.
+
 ### Added
 - **Every Bing market in the library:** Wally now fetches all 15 Bing markets (United States, United Kingdom, India, Australia, Canada, New Zealand, Germany, France, French Canada, Spain, Italy, Brazil, Japan, China and Rest of world) and remembers which markets showed each photo. Pick a **Default Bing market** in Settings to choose which one becomes your wallpaper.
 - **Wikimedia Commons Picture of the Day:** a new free source with no key. Each photo keeps its author and licence (for example CC BY-SA 4.0) and a link to its file page.
