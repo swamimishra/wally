@@ -194,5 +194,13 @@
   "tray.tooltip": "Wally — Täglicher Hintergrund",
   "date.format": "{weekday}, {day}. {month} {year}",
   "date.weekdays": "Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag",
-  "date.months": "Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember"
+  "date.months": "Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember",
+  "notice.new_version": "Wally {0} ist da",
+  "notice.you_have": "Du hast {0}. Die neue Version gibt es auf GitHub.",
+  "notice.get": "Holen",
+  "notice.later": "Nicht jetzt",
+  "settings.version_check": "Über neue Versionen informieren",
+  "settings.version_check_hint": "Fragt einmal täglich bei GitHub nach; nichts über dich wird gesendet",
+  "status.version_check_on": "Wally sagt dir Bescheid, wenn eine neue Version erscheint",
+  "status.version_check_off": "Wally sucht nicht mehr nach neuen Versionen"
 }

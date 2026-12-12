@@ -7,6 +7,7 @@ pub mod apod;
 pub mod bing;
 pub mod cache;
 pub mod model;
+pub mod release;
 pub mod source;
 pub mod wikimedia;
 
@@ -17,4 +18,5 @@ pub use model::{
     RotationInterval, Settings, ThemePreference, clean_description, date_parts,
     iso_date_from_unix_secs, long_date, parse_iso_date,
 };
+pub use release::{LatestRelease, Version, VersionCheck};
 pub use source::{CoreError, PhotoQuery, PhotoSource};

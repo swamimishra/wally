@@ -7,7 +7,7 @@ use std::{
 
 use directories::ProjectDirs;
 use thiserror::Error;
-use wally_core::{CacheManifest, Settings};
+use wally_core::{CacheManifest, Settings, VersionCheck};
 
 /// Errors produced while reading or writing local Wally storage.
 #[derive(Debug, Error)]
@@ -143,6 +143,26 @@ impl AppStorage {
         Ok(())
     }
 
+    /// Loads `version-check.json` (what Wally knows about newer versions). A missing or
+    /// damaged file just means "never checked".
+    #[must_use]
+    pub fn load_version_check(&self) -> VersionCheck {
+        fs::read(self.resolve("version-check.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Atomically writes `version-check.json`.
+    ///
+    /// # Errors
+    /// Returns [`StorageError`] on serialization or write failure.
+    pub fn save_version_check(&self, check: &VersionCheck) -> Result<(), StorageError> {
+        let bytes = serde_json::to_vec_pretty(check)?;
+        atomic_write(&self.resolve("version-check.json"), &bytes)?;
+        Ok(())
+    }
+
     /// Atomically writes arbitrary asset bytes to a relative path under app data.
     ///
     /// # Errors
@@ -251,6 +271,19 @@ mod tests {
             })
             .count();
         assert_eq!(backups, 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn version_check_round_trips_and_survives_damage() {
+        let (storage, root) = temp_storage("version-check");
+        assert_eq!(storage.load_version_check(), VersionCheck::default());
+        let mut check = VersionCheck::default();
+        check.record(42, wally_core::Version::parse("0.9.0"));
+        storage.save_version_check(&check).unwrap();
+        assert_eq!(storage.load_version_check(), check);
+        fs::write(root.join("version-check.json"), b"{broken").unwrap();
+        assert_eq!(storage.load_version_check(), VersionCheck::default());
         let _ = fs::remove_dir_all(root);
     }
 

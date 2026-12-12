@@ -194,5 +194,13 @@
   "tray.tooltip": "Wally — Papel de parede diário",
   "date.format": "{weekday}, {day} de {month} de {year}",
   "date.weekdays": "segunda-feira|terça-feira|quarta-feira|quinta-feira|sexta-feira|sábado|domingo",
-  "date.months": "janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro"
+  "date.months": "janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro",
+  "notice.new_version": "Wally {0} já está disponível",
+  "notice.you_have": "Você tem a {0}. A nova versão está no GitHub.",
+  "notice.get": "Baixar",
+  "notice.later": "Agora não",
+  "settings.version_check": "Avisar sobre novas versões",
+  "settings.version_check_hint": "Consulta o GitHub uma vez por dia; nada sobre você é enviado",
+  "status.version_check_on": "O Wally vai avisar quando sair uma nova versão",
+  "status.version_check_off": "O Wally não vai procurar novas versões"
 }
