@@ -384,6 +384,9 @@ pub struct Settings {
     pub rotate_favorites_only: bool,
     /// Pick the next rotated photo at random instead of in library order.
     pub shuffle_rotation: bool,
+    /// Keeps the current wallpaper: the daily update still fills the library but doesn't change
+    /// the wallpaper, and rotation doesn't run. Setting a photo by hand still works.
+    pub pause_changes: bool,
     /// Screen language code (`"system"`, `"en"`, `"es"`, `"zh-Hans"`, ...).
     pub language: String,
     /// Check GitHub once a day for a newer version and show a notice (nothing is installed).
@@ -424,6 +427,7 @@ impl Default for Settings {
             nasa_api_key: String::new(),
             rotate_favorites_only: false,
             shuffle_rotation: false,
+            pause_changes: false,
             language: String::from("system"),
             check_for_new_versions: true,
         }

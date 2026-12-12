@@ -29,7 +29,7 @@ docs/                # ARCHITECTURE.md, DESIGN.md, MACOS_LINUX.md, screenshots/
 | Bing feed and parser | `crates/wally-core/src/bing.rs` |
 | Wikimedia Commons Picture of the Day | `crates/wally-core/src/wikimedia.rs` |
 | NASA Astronomy Picture of the Day | `crates/wally-core/src/apod.rs` |
-| Library manifest, pruning, rotation order (`CacheManifest`) | `crates/wally-core/src/cache.rs` |
+| Library manifest, pruning, rotation order, hidden photos (`CacheManifest`) | `crates/wally-core/src/cache.rs` |
 | Platform traits (`WallpaperBackend`, `LockScreenSetter`, `TaskScheduler`, `SingleInstanceGuard`, `WakeSignal`) | `crates/wally-platform/src/lib.rs` |
 | Windows wallpaper, lock screen, Task Scheduler | `crates/wally-platform/src/windows.rs` |
 | macOS (System Events, launchd) | `crates/wally-platform/src/macos.rs` |

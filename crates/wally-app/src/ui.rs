@@ -113,6 +113,7 @@ enum LibraryTab {
     Themes,
     Favorites,
     Collections,
+    Hidden,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,6 +304,9 @@ enum Message {
     PrevDay,
     NextDay,
     ToggleFavorite(String),
+    HidePhoto(String),
+    UnhidePhoto(String),
+    TogglePause(bool),
     AddCollectionPhotos,
     RemoveCollectionPhoto(String),
     TriggerUpdate,
@@ -377,6 +381,7 @@ impl WallyApp {
         let system_dark = wally_platform::system_uses_dark_theme();
 
         let mut tray = TrayController::new();
+        tray.set_paused(settings.pause_changes);
         let mut status = if !recovered_files.is_empty() {
             trf(
                 "status.recovered",
@@ -626,6 +631,9 @@ impl WallyApp {
                         None => return self.restore_and_focus_window(),
                     }
                 }
+                TrayAction::TogglePause => {
+                    return self.update(Message::TogglePause(!self.settings.pause_changes));
+                }
                 TrayAction::Quit => {
                     self.tray.shutdown();
                     return iced::exit();
@@ -663,6 +671,48 @@ impl WallyApp {
                     tr("status.fav_added").to_owned()
                 } else {
                     tr("status.fav_removed").to_owned()
+                };
+            }
+            Message::HidePhoto(id) => {
+                if let Some(storage) = &self.storage {
+                    match updater::hide_photo(storage, &mut self.manifest, &self.settings, &id) {
+                        Ok(msg) => self.status = msg,
+                        Err(err) => self.status = trf("status.hide_failed", &[&err]),
+                    }
+                    self.selected_idx = active_index(&self.manifest)
+                        .min(self.manifest.items.len().saturating_sub(1));
+                    self.warm_visible_handles();
+                }
+            }
+            Message::UnhidePhoto(id) => {
+                if let Some(storage) = &self.storage {
+                    let selected = self
+                        .manifest
+                        .items
+                        .get(self.selected_idx)
+                        .map(|item| item.entry.id.clone());
+                    match updater::unhide_photo(storage, &mut self.manifest, &id) {
+                        Ok(msg) => self.status = msg,
+                        Err(err) => self.status = trf("status.hide_failed", &[&err]),
+                    }
+                    // Keep the same photo selected; the list may have shifted.
+                    self.selected_idx = selected
+                        .and_then(|sel| self.manifest.items.iter().position(|i| i.entry.id == sel))
+                        .unwrap_or(0);
+                    if self.manifest.hidden.is_empty() && self.library_tab == LibraryTab::Hidden {
+                        self.library_tab = LibraryTab::Themes;
+                    }
+                    self.warm_visible_handles();
+                }
+            }
+            Message::TogglePause(paused) => {
+                self.settings.pause_changes = paused;
+                self.persist_settings();
+                self.tray.set_paused(paused);
+                self.status = if paused {
+                    tr("status.paused").to_owned()
+                } else {
+                    tr("status.resumed").to_owned()
                 };
             }
             Message::AddCollectionPhotos => match wally_platform::pick_image_files() {
@@ -825,6 +875,7 @@ impl WallyApp {
                 let hours = self.settings.rotation_interval.hours();
                 if hours > 0
                     && !self.updating
+                    && !self.settings.pause_changes
                     && let Some(storage) = &self.storage
                     && self
                         .manifest
@@ -1181,9 +1232,24 @@ impl WallyApp {
         let header = row![
             column![
                 text(greeting).size(19).color(p.text),
-                text(trf("home.keeps", &[&self.settings.retention_days]))
-                    .size(11)
-                    .color(p.muted),
+                if self.settings.pause_changes {
+                    Element::from(
+                        row![
+                            text(tr("home.paused")).size(11).color(p.accent),
+                            button(text(tr("home.resume")).size(11))
+                                .padding([1, 8])
+                                .style(pill_button_style(p, false))
+                                .on_press(Message::TogglePause(false)),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                    )
+                } else {
+                    text(trf("home.keeps", &[&self.settings.retention_days]))
+                        .size(11)
+                        .color(p.muted)
+                        .into()
+                },
             ]
             .spacing(2),
             container(row![].width(Length::Fill)).width(Length::Fill),
@@ -1279,7 +1345,11 @@ impl WallyApp {
                                 )
                                 .padding([6, 12])
                                 .style(pill_button_style(p, false))
-                                .on_press(Message::ToggleFavorite(item_id)),
+                                .on_press(Message::ToggleFavorite(item_id.clone())),
+                                button(text(tr("home.hide")).size(12))
+                                    .padding([6, 12])
+                                    .style(pill_button_style(p, false))
+                                    .on_press(Message::HidePhoto(item_id)),
                                 container(row![].width(Length::Fill)).width(Length::Fill),
                                 button(text("←").size(12))
                                     .padding([6, 11])
@@ -1356,15 +1426,23 @@ impl WallyApp {
                 LibraryTab::Collections => {
                     (item.entry.source == PhotoSourceId::Local).then_some(idx)
                 }
+                LibraryTab::Hidden => None,
             })
             .collect();
 
         let header = row![
             text(tr("nav.library")).size(19).color(p.text),
             container(row![].width(Length::Fill)).width(Length::Fill),
-            text(trf("library.items", &[&visible_indices.len()]))
-                .size(12)
-                .color(p.muted),
+            text(trf(
+                "library.items",
+                &[&if self.library_tab == LibraryTab::Hidden {
+                    self.manifest.hidden.len()
+                } else {
+                    visible_indices.len()
+                }]
+            ))
+            .size(12)
+            .color(p.muted),
         ]
         .align_y(Alignment::Center);
 
@@ -1387,10 +1465,19 @@ impl WallyApp {
                 self.library_tab == LibraryTab::Collections,
                 Message::SwitchLibraryTab(LibraryTab::Collections),
             ),
-            container(row![].width(Length::Fill)).width(Length::Fill),
         ]
         .spacing(10)
         .align_y(Alignment::Center);
+        // The Hidden tab shows up once something is hidden; that's where Unhide is.
+        if !self.manifest.hidden.is_empty() || self.library_tab == LibraryTab::Hidden {
+            tab_bar = tab_bar.push(tab_button(
+                p,
+                tr("library.hidden"),
+                self.library_tab == LibraryTab::Hidden,
+                Message::SwitchLibraryTab(LibraryTab::Hidden),
+            ));
+        }
+        tab_bar = tab_bar.push(container(row![].width(Length::Fill)).width(Length::Fill));
 
         if self.library_tab == LibraryTab::Collections {
             tab_bar = tab_bar.push(
@@ -1408,7 +1495,9 @@ impl WallyApp {
             );
         }
 
-        let grid_section: Element<'_, Message> = if visible_indices.is_empty() {
+        let grid_section: Element<'_, Message> = if self.library_tab == LibraryTab::Hidden {
+            self.view_hidden_list(p)
+        } else if visible_indices.is_empty() {
             card_box(
                 p,
                 10.0,
@@ -1418,6 +1507,7 @@ impl WallyApp {
                         LibraryTab::Themes => tr("library.empty_themes"),
                         LibraryTab::Favorites => tr("library.empty_favorites"),
                         LibraryTab::Collections => tr("library.empty_collections"),
+                        LibraryTab::Hidden => tr("library.empty_hidden"),
                     })
                     .size(14)
                     .color(p.text),
@@ -1425,6 +1515,7 @@ impl WallyApp {
                         LibraryTab::Themes => tr("library.empty_themes_hint"),
                         LibraryTab::Favorites => tr("library.empty_favorites_hint"),
                         LibraryTab::Collections => tr("library.empty_collections_hint"),
+                        LibraryTab::Hidden => tr("library.empty_hidden_hint"),
                     })
                     .size(11)
                     .color(p.muted),
@@ -1450,7 +1541,12 @@ impl WallyApp {
             .spacing(10)
             .height(Length::Fill);
 
-        if let Some(selected) = self.manifest.items.get(self.selected_idx) {
+        if let Some(selected) = self
+            .manifest
+            .items
+            .get(self.selected_idx)
+            .filter(|_| self.library_tab != LibraryTab::Hidden)
+        {
             let sel_id = selected.entry.id.clone();
             let is_fav = self.manifest.is_favorite(&sel_id);
             let is_local = selected.entry.source == PhotoSourceId::Local;
@@ -1483,6 +1579,10 @@ impl WallyApp {
                 .padding([7, 9])
                 .style(pill_button_style(p, false))
                 .on_press(Message::ToggleFavorite(sel_id.clone())),
+                button(text(tr("library.hide")).size(12))
+                    .padding([7, 10])
+                    .style(pill_button_style(p, false))
+                    .on_press(Message::HidePhoto(sel_id.clone())),
             ]
             .spacing(6)
             .align_y(Alignment::Center);
@@ -1500,6 +1600,70 @@ impl WallyApp {
         }
 
         col.into()
+    }
+
+    /// Photos the user hid, each with an Unhide button.
+    fn view_hidden_list(&self, p: WallyPalette) -> Element<'_, Message> {
+        if self.manifest.hidden.is_empty() {
+            return card_box(
+                p,
+                10.0,
+                18,
+                column![
+                    text(tr("library.empty_hidden")).size(14).color(p.text),
+                    text(tr("library.empty_hidden_hint"))
+                        .size(11)
+                        .color(p.muted),
+                ]
+                .spacing(4)
+                .align_x(Alignment::Center)
+                .into(),
+            );
+        }
+        let mut list = column![text(tr("library.hidden_hint")).size(11).color(p.muted)].spacing(8);
+        for item in &self.manifest.hidden {
+            let thumb: Element<'_, Message> = match self.cached_thumb_handle(item) {
+                Some(handle) => iced_image(handle)
+                    .width(Length::Fixed(72.0))
+                    .height(Length::Fixed(40.0))
+                    .content_fit(ContentFit::Cover)
+                    .border_radius(4.0)
+                    .into(),
+                None => container(row![])
+                    .width(Length::Fixed(72.0))
+                    .height(Length::Fixed(40.0))
+                    .into(),
+            };
+            list = list.push(card_box(
+                p,
+                8.0,
+                8,
+                row![
+                    thumb,
+                    column![
+                        text(&item.entry.title).size(12).color(p.text),
+                        text(long_date(&item.entry.date)).size(10).color(p.muted),
+                    ]
+                    .spacing(2)
+                    .width(Length::Fill),
+                    button(text(tr("library.unhide")).size(12))
+                        .padding([6, 10])
+                        .style(pill_button_style(p, false))
+                        .on_press(Message::UnhidePhoto(item.entry.id.clone())),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+            ));
+        }
+        scrollable(container(list).padding(Padding {
+            right: 2.0,
+            ..Padding::ZERO
+        }))
+        .width(Length::Fill)
+        .direction(scrollable::Direction::Vertical(slim_scrollbar()))
+        .height(Length::Fill)
+        .into()
     }
 
     fn build_photo_grid(
@@ -1688,6 +1852,13 @@ impl WallyApp {
                     tr("settings.daily_hint"),
                     self.settings.start_at_logon,
                     Message::ToggleStartAtLogon,
+                ),
+                setting_toggle_card(
+                    p,
+                    tr("settings.pause"),
+                    tr("settings.pause_hint"),
+                    self.settings.pause_changes,
+                    Message::TogglePause,
                 ),
                 setting_picker_card(
                     p,
