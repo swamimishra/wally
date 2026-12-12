@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **macOS and Linux support:** Real `wally-platform` backends replace the old stubs. macOS sets every desktop through System Events and schedules `wally --update` with a per-user launchd agent. Linux sets the wallpaper through the running desktop (GNOME/Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway, or `feh`), schedules updates with a systemd user timer, and syncs the lock screen on GNOME. Single-instance locks and the "bring window to front" signal use a lock file and a Unix socket.
+- **Downloads for every OS:** Tagging a version now publishes a macOS universal `.dmg` and `.zip` (Wally.app), a Linux `.deb` and `.tar.gz`, the Windows installer, portable `.exe` and `.zip`, and one `SHA256SUMS.txt` for all of them. Pull requests that change the release setup test-build every package without publishing.
 - **CI on macOS and Linux:** Every push builds, lints, tests and smoke-tests the full app on `ubuntu-latest` and `macos-latest`.
 
 ### Changed

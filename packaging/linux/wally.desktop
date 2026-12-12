@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wally
+GenericName=Daily Wallpaper
+Comment=A new photo on your desktop every day
+Exec=wally
+Icon=wally
+Terminal=false
+Categories=Utility;
+Keywords=wallpaper;background;bing;photo;
+StartupWMClass=wally
