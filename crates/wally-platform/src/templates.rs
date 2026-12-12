@@ -189,6 +189,41 @@ pub(crate) fn parse_xrandr_largest(output: &str) -> Option<(u32, u32)> {
         .max_by_key(|(w, h)| u64::from(*w) * u64::from(*h))
 }
 
+/// Names of connected outputs in `xrandr --current` output, e.g. `["eDP-1", "HDMI-1"]`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn parse_xrandr_connected(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter(|line| line.contains(" connected"))
+        .filter_map(|line| line.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// XFCE background properties to create on a fresh profile, where xfdesktop hasn't written
+/// any yet: one `last-image` per monitor and workspace. With no monitor names, uses XFCE's
+/// older `monitor0` name.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn xfce_new_image_props(monitors: &[String], workspaces: u32) -> Vec<String> {
+    let fallback = [String::from("0")];
+    let names = if monitors.is_empty() {
+        &fallback[..]
+    } else {
+        monitors
+    };
+    names
+        .iter()
+        .filter(|name| {
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+        .flat_map(|name| {
+            (0..workspaces.clamp(1, 32))
+                .map(move |ws| format!("/backdrop/screen0/monitor{name}/workspace{ws}/last-image"))
+        })
+        .collect()
+}
+
 /// Largest `Resolution: W x H` in `system_profiler SPDisplaysDataType` output.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn parse_system_profiler_largest(output: &str) -> Option<(u32, u32)> {
@@ -210,6 +245,139 @@ pub(crate) fn parse_system_profiler_largest(output: &str) -> Option<(u32, u32)> 
 pub(crate) fn applescript_string(raw: &str) -> String {
     format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))
 }
+
+/// D-Bus name, object and method of the XDG desktop portal's wallpaper call.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) const PORTAL_DEST: &str = "org.freedesktop.portal.Desktop";
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) const PORTAL_METHOD: &str = "org.freedesktop.portal.Wallpaper.SetWallpaperURI";
+
+/// Where the portal should put the picture: the desktop, the lock screen, or both.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PortalTarget {
+    Background,
+    LockScreen,
+}
+
+/// `gdbus call` arguments for the portal's `SetWallpaperURI(parent, uri, options)`.
+///
+/// Arguments are written as GVariant text. `uri` must come from [`file_uri`], which only
+/// leaves letters, digits, `/-._~:` and `%` escapes, so it is safe inside single quotes.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn portal_gdbus_args(uri: &str, target: PortalTarget, token: &str) -> Vec<String> {
+    let set_on = match target {
+        PortalTarget::Background => "background",
+        PortalTarget::LockScreen => "lockscreen",
+    };
+    let quoted_uri = format!("'{}'", uri.replace(['\\', '\''], ""));
+    [
+        "call",
+        "--session",
+        "--timeout",
+        "20",
+        "--dest",
+        PORTAL_DEST,
+        "--object-path",
+        PORTAL_PATH,
+        "--method",
+        PORTAL_METHOD,
+        "''",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .chain([
+        quoted_uri,
+        format!("{{'handle_token': <'{token}'>, 'show-preview': <false>, 'set-on': <'{set_on}'>}}"),
+    ])
+    .collect()
+}
+
+/// A request token made only of letters and digits, as the portal requires.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn portal_token(pid: u32, nanos: u128) -> String {
+    format!("wally{pid}x{nanos}")
+}
+
+/// The portal's answer to our request, read from one line of `gdbus monitor` output, e.g.
+/// `/org/freedesktop/portal/desktop/request/1_42/wally7x9: org.freedesktop.portal.Request.Response (uint32 0, @a{sv} {})`.
+/// `0` means done, `1` that the person said no, `2` that the desktop could not do it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn portal_response_code(line: &str, token: &str) -> Option<u32> {
+    let (path, rest) = line.split_once(": ")?;
+    if !path.ends_with(&format!("/{token}")) {
+        return None;
+    }
+    let args = rest.strip_prefix("org.freedesktop.portal.Request.Response (")?;
+    args.strip_prefix("uint32 ")?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// KDE Plasma `kwriteconfig` arguments that set the lock screen picture.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn kde_lock_screen_args(uri: &str) -> Vec<String> {
+    [
+        "--file",
+        "kscreenlockerrc",
+        "--group",
+        "Greeter",
+        "--group",
+        "Wallpaper",
+        "--group",
+        "org.kde.image",
+        "--group",
+        "General",
+        "--key",
+        "Image",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .chain([uri.to_owned()])
+    .collect()
+}
+
+/// macOS `NSImageScaling` value and "allow clipping" flag for a fit mode.
+///
+/// macOS has no setting apps can use for tiling or for one picture across several screens,
+/// so Tile shows the picture centred at its own size and Span fills each screen.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const fn mac_scaling(fit: FitMode) -> (u8, bool) {
+    // NSImageScaleAxesIndependently = 1, NSImageScaleNone = 2,
+    // NSImageScaleProportionallyUpOrDown = 3.
+    match fit {
+        FitMode::Fill | FitMode::Span => (3, true),
+        FitMode::Fit => (3, false),
+        FitMode::Stretch => (1, true),
+        FitMode::Tile | FitMode::Center => (2, false),
+    }
+}
+
+/// JavaScript for Automation that sets the picture on every screen through `NSWorkspace`,
+/// with the scaling options apps are allowed to choose. Run as
+/// `osascript -l JavaScript -e <script> <path> <scaling> <clip>`; prints `ok` or the number of
+/// screens that refused.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MAC_SET_DESKTOP_JXA: &str = r#"ObjC.import('AppKit');
+function run(argv) {
+  var url = $.NSURL.fileURLWithPath(argv[0]);
+  var opts = $.NSMutableDictionary.dictionary;
+  opts.setObjectForKey($.NSNumber.numberWithInt(parseInt(argv[1], 10)), $.NSWorkspaceDesktopImageScalingKey);
+  opts.setObjectForKey($.NSNumber.numberWithBool(argv[2] === 'true'), $.NSWorkspaceDesktopImageAllowClippingKey);
+  var ws = $.NSWorkspace.sharedWorkspace;
+  var screens = $.NSScreen.screens;
+  var failed = 0;
+  for (var i = 0; i < screens.count; i++) {
+    if (!ws.setDesktopImageURLForScreenOptionsError(url, screens.objectAtIndex(i), opts, null)) {
+      failed++;
+    }
+  }
+  return failed === 0 ? 'ok' : 'failed on ' + failed + ' screen(s)';
+}"#;
 
 #[cfg(test)]
 mod tests {
@@ -239,6 +407,63 @@ mod tests {
         let (service, timer) = build_systemd_units(Path::new("/usr/bin/wally"), 6, None);
         assert!(!service.contains("Environment="));
         assert!(timer.contains("OnUnitActiveSec=6h"));
+    }
+
+    #[test]
+    fn portal_call_quotes_the_uri_and_asks_for_no_preview() {
+        let args = portal_gdbus_args(
+            "file:///home/a%20b/x.jpg",
+            PortalTarget::Background,
+            "wally1x2",
+        );
+        assert_eq!(args[0], "call");
+        assert!(args.contains(&String::from(PORTAL_METHOD)));
+        assert_eq!(args[args.len() - 3], "''");
+        assert_eq!(args[args.len() - 2], "'file:///home/a%20b/x.jpg'");
+        assert_eq!(
+            args[args.len() - 1],
+            "{'handle_token': <'wally1x2'>, 'show-preview': <false>, 'set-on': <'background'>}"
+        );
+        let lock = portal_gdbus_args("file:///x.jpg", PortalTarget::LockScreen, "t");
+        assert!(lock.last().is_some_and(|o| o.contains("'lockscreen'")));
+        // Quotes can never break out of the GVariant string.
+        let odd = portal_gdbus_args("file:///it's.jpg", PortalTarget::Background, "t");
+        assert_eq!(odd[odd.len() - 2], "'file:///its.jpg'");
+    }
+
+    #[test]
+    fn reads_the_portal_answer_for_our_request_only() {
+        let token = portal_token(7, 9);
+        assert_eq!(token, "wally7x9");
+        let done = "/org/freedesktop/portal/desktop/request/1_42/wally7x9: org.freedesktop.portal.Request.Response (uint32 0, @a{sv} {})";
+        assert_eq!(portal_response_code(done, &token), Some(0));
+        let declined = done.replace("uint32 0", "uint32 1");
+        assert_eq!(portal_response_code(&declined, &token), Some(1));
+        let other_request = done.replace("wally7x9", "wally7x99");
+        assert_eq!(portal_response_code(&other_request, &token), None);
+        assert_eq!(
+            portal_response_code("Monitoring signals from all objects", &token),
+            None
+        );
+    }
+
+    #[test]
+    fn kde_lock_screen_writes_the_greeter_image_key() {
+        let args = kde_lock_screen_args("file:///p.jpg");
+        assert_eq!(args[1], "kscreenlockerrc");
+        assert_eq!(args.last().map(String::as_str), Some("file:///p.jpg"));
+        assert!(args.windows(2).any(|w| w == ["--key", "Image"]));
+    }
+
+    #[test]
+    fn mac_scaling_covers_every_fit_mode() {
+        assert_eq!(mac_scaling(FitMode::Fill), (3, true));
+        assert_eq!(mac_scaling(FitMode::Fit), (3, false));
+        assert_eq!(mac_scaling(FitMode::Stretch).0, 1);
+        assert_eq!(mac_scaling(FitMode::Center).0, 2);
+        assert_eq!(mac_scaling(FitMode::Tile), mac_scaling(FitMode::Center));
+        assert_eq!(mac_scaling(FitMode::Span), mac_scaling(FitMode::Fill));
+        assert!(MAC_SET_DESKTOP_JXA.contains("setDesktopImageURLForScreenOptionsError"));
     }
 
     #[test]
@@ -282,5 +507,27 @@ mod tests {
             assert!(!sway_mode(fit).is_empty());
             assert!(feh_flag(fit).starts_with("--bg-"));
         }
+    }
+
+    #[test]
+    fn xfce_fresh_profile_gets_a_background_per_monitor_and_workspace() {
+        let xrandr = "Screen 0: minimum 8 x 8\neDP-1 connected primary 1920x1080+0+0\nHDMI-1 disconnected\nDP-2 connected 2560x1440+1920+0\n";
+        let monitors = parse_xrandr_connected(xrandr);
+        assert_eq!(monitors, ["eDP-1", "DP-2"]);
+        let props = xfce_new_image_props(&monitors, 2);
+        assert_eq!(
+            props,
+            [
+                "/backdrop/screen0/monitoreDP-1/workspace0/last-image",
+                "/backdrop/screen0/monitoreDP-1/workspace1/last-image",
+                "/backdrop/screen0/monitorDP-2/workspace0/last-image",
+                "/backdrop/screen0/monitorDP-2/workspace1/last-image",
+            ]
+        );
+        assert_eq!(
+            xfce_new_image_props(&[], 0),
+            ["/backdrop/screen0/monitor0/workspace0/last-image"]
+        );
+        assert!(xfce_new_image_props(&[String::from("bad/name")], 1).is_empty());
     }
 }

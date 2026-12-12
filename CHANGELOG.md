@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Wallpaper portal on Linux:** when the desktop's own tool fails, or on a desktop Wally doesn't know, it asks the desktop's standard wallpaper portal. Inside Flatpak it uses only the portal, so the Flatpak build can now change the wallpaper.
+- **Lock screen on more Linux desktops:** KDE Plasma and Cinnamon join GNOME.
+- **Fit modes on macOS:** Fill, Fit, Stretch, Center and Span now look different, through macOS's own wallpaper call, with no permission prompt.
+- **Desktop test workflow:** sets real wallpapers on GitHub's Mac machines and on an XFCE desktop, reads back what the system reports, and uploads screenshots.
+
+### Fixed
+- **NASA pictures when NASA's API is down:** the API has been answering 503 (NASA's gateway can't reach it) and the old APOD site now redirects to science.nasa.gov, so Wally falls back to the APOD feed there.
+- The lock screen setting names the desktops it works on.
+- **New XFCE desktops:** on a brand-new XFCE profile, which has no background settings yet, Wally now creates them for every monitor and workspace instead of failing.
+
+### Changed
+- 20 more tests for the library (favourites, order, backoff, saved files), merging photos from several sources, and the NASA feed reader.
+
 ## [0.5.0] - 2026-12-12
 
 The first published release since 0.3.2, so it also includes everything listed under 0.4.0.

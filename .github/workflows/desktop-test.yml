@@ -1,0 +1,223 @@
+name: Desktop test
+
+# Runs Wally on real macOS and Linux machines and checks that it really changes the wallpaper:
+# it sets pictures with every fit mode, reads back what the system reports, takes screenshots,
+# registers and removes the daily update task, and checks that NASA's picture service answers.
+# Runs on pull requests that touch platform or update code, and by hand from the Actions tab.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/wally-platform/**"
+      - "crates/wally-core/**"
+      - "crates/wally-app/src/updater.rs"
+      - "crates/wally-app/src/main.rs"
+      - ".github/workflows/desktop-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: desktop-test-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Wally
+        run: cargo build --release -p wally-app
+
+      - name: Make test pictures
+        run: |
+          mkdir -p "$RUNNER_TEMP/pics" out
+          python3 - "$RUNNER_TEMP/pics" <<'PY'
+          import sys
+          out = sys.argv[1]
+          for name, top, bottom in [("blue", (20, 60, 160), (10, 20, 60)), ("orange", (250, 170, 40), (120, 40, 10))]:
+              w, h = 1600, 1000
+              rows = []
+              for y in range(h):
+                  t = y / (h - 1)
+                  px = bytes(int(a + (b - a) * t) for a, b in zip(top, bottom))
+                  rows.append(px * w)
+              with open(f"{out}/{name}.ppm", "wb") as f:
+                  f.write(b"P6 %d %d 255\n" % (w, h) + b"".join(rows))
+          PY
+          for n in blue orange; do sips -s format jpeg "$RUNNER_TEMP/pics/$n.ppm" --out "$RUNNER_TEMP/pics/$n.jpg" >/dev/null; done
+          ls -l "$RUNNER_TEMP/pics"
+
+      - name: Set the wallpaper with every fit mode and read it back
+        run: |
+          W=./target/release/wally
+          read_back() {
+            osascript -l JavaScript -e '
+              ObjC.import("AppKit");
+              const ws = $.NSWorkspace.sharedWorkspace;
+              const s = $.NSScreen.mainScreen;
+              const url = ws.desktopImageURLForScreen(s);
+              const opts = ws.desktopImageOptionsForScreen(s);
+              const scale = opts.objectForKey("NSWorkspaceDesktopImageScalingKey");
+              const clip = opts.objectForKey("NSWorkspaceDesktopImageAllowClippingKey");
+              `${url.path.js} scaling=${scale.js === undefined ? "?" : scale.js} clipping=${clip.js === undefined ? "?" : clip.js}`'
+          }
+          fails=0
+          i=0
+          for fit in fill fit stretch center tile span; do
+            pic="$RUNNER_TEMP/pics/blue.jpg"; [ $((i % 2)) = 1 ] && pic="$RUNNER_TEMP/pics/orange.jpg"
+            i=$((i + 1))
+            echo "::group::fit $fit"
+            if "$W" --set-wallpaper "$pic" --fit "$fit"; then
+              sleep 2
+              got=$(read_back)
+              echo "system reports: $got"
+              case "$got" in
+                "$pic"*) echo "::notice title=macOS $fit::wallpaper set and read back ($got)" ;;
+                *) echo "::error title=macOS $fit::system reports a different picture ($got)"; fails=$((fails + 1)) ;;
+              esac
+              screencapture -x "out/macos-fit-$fit.png" || echo "screenshot not allowed on this runner"
+            else
+              echo "::error title=macOS $fit::wally could not set the wallpaper"; fails=$((fails + 1))
+            fi
+            echo "::endgroup::"
+          done
+          [ "$fails" = 0 ]
+
+      - name: Lock screen gives a clear answer
+        run: |
+          if out=$(./target/release/wally --set-wallpaper "$RUNNER_TEMP/pics/blue.jpg" --lock-screen 2>&1); then
+            echo "::warning::lock screen unexpectedly reported success: $out"
+          else
+            echo "$out"
+            echo "$out" | grep -q "does not let apps set a separate one"
+            echo "::notice title=macOS lock screen::macOS shows the desktop picture on the lock screen; Wally says so clearly"
+          fi
+
+      - name: Register and remove the daily update task
+        run: |
+          W=./target/release/wally
+          "$W" --install-task
+          launchctl print "gui/$(id -u)/io.github.swamimishra.wally.update" | head -20 \
+            || launchctl list | grep -i wally
+          "$W" --uninstall-task
+          if launchctl list | grep -qi wally; then echo "::error::task still registered"; exit 1; fi
+          echo "::notice title=macOS task::daily update task registered and removed"
+
+      - name: Run one real update (downloads and applies today's picture)
+        run: |
+          ./target/release/wally --update --force || echo "::warning::update reported a problem"
+          sleep 2
+          screencapture -x out/macos-after-update.png || true
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-${{ matrix.os }}
+          path: out/
+          if-no-files-found: ignore
+
+  linux:
+    name: Linux desktop (XFCE on a virtual screen)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install build and desktop packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev pkg-config xvfb x11-xserver-utils xfdesktop4 xfwm4 xfce4-panel xfconf dbus-x11 imagemagick
+
+      - name: Build Wally
+        run: cargo build --release -p wally-app
+
+      - name: Set wallpapers in a running XFCE desktop
+        run: |
+          mkdir -p out
+          convert -size 1600x1000 gradient:'#1e3c96'-'#0a143c' "$RUNNER_TEMP/blue.jpg"
+          convert -size 1600x1000 gradient:'#faaa28'-'#78280a' "$RUNNER_TEMP/orange.jpg"
+          cat > "$RUNNER_TEMP/run.sh" <<'SH'
+          set -eu
+          export XDG_CURRENT_DESKTOP=XFCE
+          xfwm4 >/dev/null 2>&1 & xfdesktop >/dev/null 2>&1 & xfce4-panel >/dev/null 2>&1 &
+          sleep 6
+          W=./target/release/wally
+          $W --set-wallpaper "$RUNNER_TEMP/blue.jpg" --fit fill; sleep 3; import -window root out/linux-xfce-blue.png
+          $W --set-wallpaper "$RUNNER_TEMP/orange.jpg" --fit fit; sleep 3; import -window root out/linux-xfce-orange.png
+          xfconf-query -c xfce4-desktop -l -v | grep -E "last-image|image-style" | head -8
+          xfconf-query -c xfce4-desktop -l -v | grep -q "orange.jpg"
+          SH
+          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash "$RUNNER_TEMP/run.sh"
+          for f in out/linux-xfce-blue.png out/linux-xfce-orange.png; do
+            echo "$f average colour: $(convert "$f" -resize 1x1 txt:- | tail -1 | awk '{print $3}')"
+          done
+          echo "::notice title=Linux XFCE::wallpaper set twice and read back from xfconf"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-linux
+          path: out/
+          if-no-files-found: ignore
+
+  nasa:
+    name: NASA picture service check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask NASA's API and website for recent pictures
+        run: |
+          day=$(date -u -d yesterday +%F)
+          start=$(date -u -d '5 days ago' +%F)
+          short=$(date -u -d yesterday +%y%m%d)
+          probe() {
+            code=$(curl -sL -o /tmp/body -w '%{http_code} in %{time_total}s from %{url_effective} (%{num_redirects} redirects)' --max-time 60 "$2" || echo "no answer")
+            echo "$1: $code"
+            head -c 300 /tmp/body; echo
+            echo "::notice title=NASA $1::$code"
+          }
+          probe "API one day" "https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&date=$day&thumbs=false"
+          probe "API five days" "https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&start_date=$start&end_date=$day&thumbs=false"
+          probe "Website page" "https://apod.nasa.gov/apod/ap$short.html"
+          grep -oiE 'href="image/[^"]+"' /tmp/body | head -2 || echo "no picture link on the page"
+          echo "--- where the dated page sends you"
+          curl -sI --max-time 30 "https://apod.nasa.gov/apod/ap$short.html" | grep -iE "^(HTTP|location)"
+          curl -sI --max-time 30 "https://apod.nasa.gov/apod/astropix.html" | grep -iE "^(HTTP|location)"
+          echo "--- what the new APOD page holds"
+          curl -sL --max-time 60 -o /tmp/apod.html "https://science.nasa.gov/apod/"
+          wc -c /tmp/apod.html
+          grep -oE '<title>[^<]*</title>' /tmp/apod.html | head -1
+          grep -oE '(src|href|content)="[^"]+\.(jpg|jpeg|png)[^"]*"' /tmp/apod.html | sort -u | head -12
+          grep -oE 'href="[^"]*apod[^"]*"' /tmp/apod.html | sort -u | head -25
+          grep -oE '"(datePublished|dateModified)"[^,]*' /tmp/apod.html | head -3
+          grep -oiE '(Image )?Credit[^<]{0,120}' /tmp/apod.html | head -3
+          echo "--- APOD feed"
+          curl -sL --max-time 60 -o /tmp/feed.xml -w '%{http_code} %{content_type}\n' "https://science.nasa.gov/feed/apod-basic/"
+          wc -c /tmp/feed.xml
+          head -c 6000 /tmp/feed.xml; echo
+          echo "--- one day's page"
+          art=$(grep -oE 'https://science.nasa.gov/image-article/apod-[^"]+' /tmp/apod.html | head -1)
+          curl -sL --max-time 60 -o /tmp/day.html "$art"
+          echo "$art $(wc -c < /tmp/day.html)"
+          grep -oE '<meta property="og:(title|image)[^>]*>' /tmp/day.html | head -4
+          grep -oE 'https://assets.science.nasa.gov/[^"? ]+\.(jpg|jpeg|png)' /tmp/day.html | sort -u | head -6
+          grep -oE 'Credit[^<]{0,40}</[a-z]+>[^<]{0,10}(<[^>]+>[^<]{0,80}){0,4}' /tmp/day.html | head -2

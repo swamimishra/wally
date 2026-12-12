@@ -1,9 +1,9 @@
 # Template: the release workflow fills in __VERSION__ and __SHA256_TAR__.
 # Flatpak manifest for Wally. It repackages the prebuilt Linux download from GitHub Releases.
 #
-# Not ready for Flathub yet: inside Flatpak's sandbox Wally can't run the desktop's own
-# wallpaper tools (gsettings, plasma-apply-wallpaperimage, ...). Flathub expects apps to use
-# the wallpaper portal (org.freedesktop.portal.Wallpaper) instead, which Wally doesn't use yet.
+# Inside Flatpak's sandbox Wally sets the wallpaper and lock screen through the desktop's
+# wallpaper portal (org.freedesktop.portal.Wallpaper), which needs no extra permission here.
+# Not submitted to Flathub yet.
 # Build and try it locally with:
 #   flatpak-builder --user --install --force-clean build-dir io.github.swamimishra.Wally.yml
 app-id: io.github.swamimishra.Wally

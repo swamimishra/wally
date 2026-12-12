@@ -594,4 +594,130 @@ mod tests {
         assert!(!manifest.should_rotate(20_000 + 3_500, 3));
         assert!(manifest.should_rotate(20_000 + 3 * 3_600, 3));
     }
+
+    #[test]
+    fn favorites_toggle_on_and_off() {
+        let mut manifest = CacheManifest::default();
+        assert!(manifest.toggle_favorite("a"));
+        assert!(manifest.is_favorite("a"));
+        assert!(!manifest.toggle_favorite("a"));
+        assert!(!manifest.is_favorite("a"));
+        assert!(manifest.favorite_ids.is_empty());
+    }
+
+    #[test]
+    fn upsert_replaces_the_same_photo_and_keeps_newest_first() {
+        let mut manifest = CacheManifest::default();
+        manifest.upsert(sample_cached("old", "2026-12-01"));
+        manifest.upsert(sample_cached("new", "2026-12-10"));
+        manifest.upsert(sample_cached("mid", "2026-12-05"));
+        let mut changed = sample_cached("mid", "2026-12-05");
+        changed.entry.title = String::from("Renamed");
+        manifest.upsert(changed);
+        let ids: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, ["new", "mid", "old"]);
+        assert_eq!(manifest.items[1].entry.title, "Renamed");
+    }
+
+    #[test]
+    fn active_photo_and_same_photo_lookup() {
+        let mut manifest = CacheManifest::default();
+        manifest.upsert(sample_cached("a", "2026-12-01"));
+        assert!(manifest.active_photo().is_none());
+        manifest.active_id = Some(String::from("a"));
+        assert_eq!(
+            manifest.active_photo().map(|p| p.entry.id.as_str()),
+            Some("a")
+        );
+        manifest.active_id = Some(String::from("gone"));
+        assert!(
+            manifest.active_photo().is_none(),
+            "a missing photo is not active"
+        );
+
+        let same = sample_cached("a", "2026-12-01").entry;
+        assert!(manifest.find_by_canonical_key(&same).is_some());
+        let other = sample_cached("b", "2026-12-02").entry;
+        assert!(manifest.find_by_canonical_key(&other).is_none());
+    }
+
+    #[test]
+    fn success_clears_backoff_and_backoff_never_exceeds_six_hours() {
+        let mut manifest = CacheManifest::default();
+        manifest.upsert(sample_cached("a", "2026-12-01"));
+        for _ in 0..20 {
+            manifest.record_attempt_failure(1_000);
+        }
+        assert_eq!(manifest.consecutive_failures, 20);
+        assert!(
+            manifest
+                .should_skip_update(1_000 + MAX_BACKOFF_SECS - 1, "2026-12-02", false)
+                .is_some()
+        );
+        assert!(
+            manifest
+                .should_skip_update(1_000 + MAX_BACKOFF_SECS, "2026-12-02", false)
+                .is_none()
+        );
+        assert!(
+            manifest
+                .should_skip_update(1_001, "2026-12-02", true)
+                .is_none(),
+            "force always runs"
+        );
+
+        manifest.record_attempt_success(50_000, "2026-12-02");
+        assert_eq!(manifest.consecutive_failures, 0);
+        assert_eq!(manifest.last_success_date.as_deref(), Some("2026-12-02"));
+        assert!(
+            manifest
+                .should_skip_update(50_100, "2026-12-02", false)
+                .is_some()
+        );
+        assert!(
+            manifest
+                .should_skip_update(50_100, "2026-12-03", false)
+                .is_some(),
+            "15 minutes still apply"
+        );
+        assert!(
+            manifest
+                .should_skip_update(50_000 + MIN_RECHECK_SECS, "2026-12-03", false)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn empty_library_never_skips_or_rotates() {
+        let mut manifest = CacheManifest::default();
+        manifest.record_attempt_failure(1_000);
+        assert!(
+            manifest
+                .should_skip_update(1_001, "2026-12-02", false)
+                .is_none()
+        );
+        assert!(!manifest.should_rotate(u64::MAX, 1));
+        assert!(manifest.next_rotation_photo_id().is_none());
+        manifest.upsert(sample_cached("only", "2026-12-01"));
+        manifest.active_id = Some(String::from("only"));
+        assert!(
+            !manifest.should_rotate(u64::MAX, 1),
+            "one photo has nothing to rotate to"
+        );
+        assert!(manifest.next_rotation_photo_id().is_none());
+    }
+
+    #[test]
+    fn manifest_survives_a_save_and_load_and_reads_old_files() {
+        let mut manifest = CacheManifest::default();
+        manifest.upsert(sample_cached("a", "2026-12-01"));
+        manifest.toggle_favorite("a");
+        manifest.active_id = Some(String::from("a"));
+        let json = serde_json::to_string(&manifest).expect("save");
+        let back: CacheManifest = serde_json::from_str(&json).expect("load");
+        assert_eq!(back, manifest);
+        let old: CacheManifest = serde_json::from_str(r#"{"active_id":"x"}"#).expect("old file");
+        assert_eq!(old.active_id.as_deref(), Some("x"));
+        assert!(old.items.is_empty() && old.favorite_ids.is_empty());
+    }
 }

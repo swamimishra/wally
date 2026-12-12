@@ -8,7 +8,7 @@ Files that turn a Wally release into packages for app stores and package manager
 | `macos/` | `Info.plist` for `Wally.app` | Used in every release |
 | `winget/` | Windows Package Manager manifests (`winget install SwamiMishra.Wally`) | Ready, not submitted |
 | `homebrew/` | Homebrew cask (`brew install --cask ...`) | Ready, not submitted |
-| `flatpak/` | Flatpak manifest and AppStream metadata | Draft, not ready for Flathub |
+| `flatpak/` | Flatpak manifest and AppStream metadata | Ready to build and test, not yet submitted to Flathub |
 
 ## How the files are filled in
 
@@ -45,7 +45,7 @@ Because the app isn't notarized, macOS will still ask people to confirm the firs
 
 ### Flathub (Linux)
 
-Not ready yet. Inside Flatpak's sandbox, Wally can't run the desktop's own wallpaper tools, and Flathub expects apps to set the wallpaper through the wallpaper portal (`org.freedesktop.portal.Wallpaper`), which Wally doesn't use yet. Once it does:
+Inside Flatpak's sandbox, Wally sets the wallpaper through the desktop's wallpaper portal (`org.freedesktop.portal.Wallpaper`), as Flathub expects. The desktop may ask once to allow it. Nothing has been submitted yet. To submit:
 
 1. Build and test locally with `flatpak-builder` (see the comment at the top of the manifest).
 2. Open a pull request to [flathub/flathub](https://github.com/flathub/flathub) with the manifest, following Flathub's submission guide. Reviewers check the metadata, permissions and that the app builds.

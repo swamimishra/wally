@@ -52,6 +52,19 @@ struct Cli {
     /// Save a PNG of each main screen into this folder, then exit (used to make README screenshots).
     #[arg(long, value_name = "DIR", hide = true)]
     screenshots: Option<std::path::PathBuf>,
+
+    /// Set this picture as the wallpaper with the platform backend, then exit (used by the
+    /// desktop tests).
+    #[arg(long, value_name = "FILE", hide = true)]
+    set_wallpaper: Option<std::path::PathBuf>,
+
+    /// Fit mode for `--set-wallpaper`: fill, fit, stretch, tile, center or span.
+    #[arg(long, value_name = "MODE", hide = true, requires = "set_wallpaper")]
+    fit: Option<String>,
+
+    /// With `--set-wallpaper`, also set the lock screen picture.
+    #[arg(long, hide = true, requires = "set_wallpaper")]
+    lock_screen: bool,
 }
 
 fn main() -> ExitCode {
@@ -65,6 +78,10 @@ fn main() -> ExitCode {
         if !cli.update && !cli.dry_run && !cli.install_task && !cli.uninstall_task {
             return ExitCode::SUCCESS;
         }
+    }
+
+    if let Some(file) = cli.set_wallpaper.as_deref() {
+        return set_wallpaper_command(file, cli.fit.as_deref(), cli.lock_screen);
     }
 
     if cli.install_task {
@@ -115,6 +132,48 @@ fn handle_task_command(install: bool) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn set_wallpaper_command(file: &std::path::Path, fit: Option<&str>, lock_screen: bool) -> ExitCode {
+    let fit = match fit {
+        None => wally_core::FitMode::default(),
+        Some(name) => match wally_core::FitMode::ALL
+            .into_iter()
+            .find(|mode| mode.label().eq_ignore_ascii_case(name))
+        {
+            Some(mode) => mode,
+            None => {
+                eprintln!(
+                    "unknown fit mode {name:?}; use fill, fit, stretch, tile, center or span"
+                );
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+    let path = match file.canonicalize() {
+        Ok(path) => path,
+        Err(err) => {
+            eprintln!("cannot open {}: {err}", file.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = wally_platform::default_wallpaper_backend()
+        .and_then(|backend| backend.set_wallpaper(&path, fit));
+    if let Err(err) = result {
+        eprintln!("wallpaper not set: {err}");
+        return ExitCode::FAILURE;
+    }
+    println!("wallpaper set ({fit})");
+    if lock_screen {
+        match wally_platform::default_lock_screen_setter().set_lock_screen(&path) {
+            Ok(()) => println!("lock screen set"),
+            Err(err) => {
+                eprintln!("lock screen not set: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn apply_tray_preference(enabled: bool) -> Result<(), storage::StorageError> {

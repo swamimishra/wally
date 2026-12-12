@@ -51,7 +51,7 @@ const LOCK_SCREEN_LABEL: &str = "lock.windows";
 #[cfg(target_os = "macos")]
 const LOCK_SCREEN_LABEL: &str = "lock.macos";
 #[cfg(all(unix, not(target_os = "macos")))]
-const LOCK_SCREEN_LABEL: &str = "lock.gnome";
+const LOCK_SCREEN_LABEL: &str = "lock.linux";
 #[cfg(not(any(windows, unix)))]
 const LOCK_SCREEN_LABEL: &str = "lock.generic";
 

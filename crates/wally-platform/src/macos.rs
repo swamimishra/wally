@@ -1,5 +1,6 @@
-//! macOS backends: wallpaper through System Events (AppleScript), a launchd agent for the
-//! background update, and the native file picker via `osascript`.
+//! macOS backends: wallpaper through `NSWorkspace` (JavaScript for Automation, with System
+//! Events as the fallback), a launchd agent for the background update, and the native file
+//! picker via `osascript`.
 
 use std::path::{Path, PathBuf};
 
@@ -8,7 +9,8 @@ use wally_core::FitMode;
 use crate::{
     LockScreenSetter, PlatformError, TaskScheduler, WallpaperBackend,
     templates::{
-        LAUNCHD_LABEL, applescript_string, build_launchd_plist, parse_system_profiler_largest,
+        LAUNCHD_LABEL, MAC_SET_DESKTOP_JXA, applescript_string, build_launchd_plist, mac_scaling,
+        parse_system_profiler_largest,
     },
     unix::{current_uid, run, spawn_detached, utf8_path, write_file},
 };
@@ -17,15 +19,41 @@ use crate::{
 pub struct MacWallpaperBackend;
 
 impl WallpaperBackend for MacWallpaperBackend {
-    /// Sets the picture on every desktop. macOS applies its own "Fill Screen" scaling;
-    /// System Events offers no per-picture fit setting, so `fit_mode` is not used here.
-    fn set_wallpaper(&self, image_path: &Path, _fit_mode: FitMode) -> Result<(), PlatformError> {
+    /// Sets the picture on every screen with the closest scaling macOS allows (see
+    /// [`mac_scaling`]). `NSWorkspace` needs no Automation permission; if it fails, Wally falls
+    /// back to asking System Events, which always uses "Fill Screen".
+    fn set_wallpaper(&self, image_path: &Path, fit_mode: FitMode) -> Result<(), PlatformError> {
         let path = utf8_path(image_path)?;
-        let script = format!(
-            "tell application \"System Events\" to tell every desktop to set picture to POSIX file {}",
-            applescript_string(&path)
+        let (scaling, clip) = mac_scaling(fit_mode);
+        let scaling = scaling.to_string();
+        let clip = if clip { "true" } else { "false" };
+        let workspace = run(
+            "osascript",
+            &[
+                "-l",
+                "JavaScript",
+                "-e",
+                MAC_SET_DESKTOP_JXA,
+                path.as_str(),
+                scaling.as_str(),
+                clip,
+            ],
         );
-        run("osascript", &["-e", script.as_str()]).map(|_| ())
+        match workspace {
+            Ok(out) if out.trim() == "ok" => Ok(()),
+            first => {
+                let script = format!(
+                    "tell application \"System Events\" to tell every desktop to set picture to POSIX file {}",
+                    applescript_string(&path)
+                );
+                run("osascript", &["-e", script.as_str()])
+                    .map(|_| ())
+                    .map_err(|err| match first {
+                        Ok(out) => PlatformError::Api(format!("macOS {}", out.trim())),
+                        Err(_) => err,
+                    })
+            }
+        }
     }
 
     fn largest_monitor_dimensions(&self) -> Result<(u32, u32), PlatformError> {
