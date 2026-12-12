@@ -7,16 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- **Wally in 8 languages:** English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese. A new **Language** setting follows your computer's language by default, and dates, the tray menu and update messages are translated too. The translations other than English were machine-made, so corrections from native speakers are welcome.
-- **Shuffle your favorites:** with auto-rotate on, turn on **Rotate favorites only** to use just your favorite photos and **Shuffle** to pick the next one at random. Both work in the scheduled background run too.
-- **Install files for winget, Homebrew and Flatpak:** each release now fills in a winget manifest, a Homebrew cask and a draft Flatpak manifest with its version and checksums, ready to submit (see `packaging/README.md`). Nothing is submitted automatically.
-
 ## [0.5.0] - 2026-12-12
 
 The first published release since 0.3.2, so it also includes everything listed under 0.4.0.
 
 ### Added
+- **Wally in 8 languages:** English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese. A new **Language** setting follows your computer's language by default, and dates, the tray menu and update messages are translated too. The translations other than English were machine-made, so corrections from native speakers are welcome.
+- **Shuffle your favorites:** with auto-rotate on, turn on **Rotate favorites only** to use just your favorite photos and **Shuffle** to pick the next one at random. Both work in the scheduled background run too.
+- **Install files for winget, Homebrew and Flatpak:** each release now fills in a winget manifest, a Homebrew cask and a draft Flatpak manifest with its version and checksums, ready to submit (see `packaging/README.md`). Nothing is submitted automatically.
 - **Every Bing market in the library:** Wally now fetches all 15 Bing markets (United States, United Kingdom, India, Australia, Canada, New Zealand, Germany, France, French Canada, Spain, Italy, Brazil, Japan, China and Rest of world) and remembers which markets showed each photo. Pick a **Default Bing market** in Settings to choose which one becomes your wallpaper.
 - **Wikimedia Commons Picture of the Day:** a new free source with no key. Each photo keeps its author and licence (for example CC BY-SA 4.0) and a link to its file page.
 - **NASA Astronomy Picture of the Day:** a new free source. It uses NASA's shared demo key by default; you can add your own free key in Settings for more requests. Videos are skipped, and each photo keeps its copyright line or "Public domain (NASA)".
