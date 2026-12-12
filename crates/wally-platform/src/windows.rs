@@ -274,7 +274,7 @@ pub fn build_windows_task_xml(exe_path: &Path, user_id: &str, rotation_hours: u3
     <AllowStartOnDemand>true</AllowStartOnDemand>
     <Enabled>true</Enabled>
     <Hidden>true</Hidden>
-    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+    <ExecutionTimeLimit>PT15M</ExecutionTimeLimit>
     <Priority>7</Priority>
   </Settings>
   <Actions Context="Author">
@@ -590,6 +590,8 @@ mod tests {
         assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
         assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
         assert!(xml.contains("<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>"));
+        // Long enough for a first-run download of ~15 UHD photos on a slow connection.
+        assert!(xml.contains("<ExecutionTimeLimit>PT15M</ExecutionTimeLimit>"));
 
         let rotating_xml = build_windows_task_xml(path, r"DOM\A & B", 3);
         assert!(rotating_xml.contains("<Interval>PT3H</Interval>"));

@@ -292,20 +292,31 @@ enum Message {
 impl WallyApp {
     fn new(start_minimized: bool) -> (Self, Task<Message>) {
         let storage = AppStorage::open_default().ok();
-        let mut settings = storage
-            .as_ref()
-            .and_then(|s| s.load_settings().ok())
-            .unwrap_or_default();
+        let mut recovered_files: Vec<&str> = Vec::new();
+        let mut settings = match storage.as_ref().map(AppStorage::load_settings_checked) {
+            Some(Ok((loaded, backup))) => {
+                if backup.is_some() {
+                    recovered_files.push("settings");
+                }
+                loaded
+            }
+            _ => Settings::default(),
+        };
         if !settings.deduplicate_photos {
             settings.deduplicate_photos = true;
             if let Some(store) = &storage {
                 let _ = store.save_settings(&settings);
             }
         }
-        let mut manifest = storage
-            .as_ref()
-            .and_then(|s| s.load_manifest().ok())
-            .unwrap_or_default();
+        let mut manifest = match storage.as_ref().map(AppStorage::load_manifest_checked) {
+            Some(Ok((loaded, backup))) => {
+                if backup.is_some() {
+                    recovered_files.push("library");
+                }
+                loaded
+            }
+            _ => CacheManifest::default(),
+        };
         if let Some(store) = &storage
             && updater::deduplicate_manifest(store, &mut manifest) > 0
         {
@@ -315,7 +326,12 @@ impl WallyApp {
         let system_dark = wally_platform::system_uses_dark_theme();
 
         let mut tray = TrayController::new();
-        let mut status = if manifest.items.is_empty() {
+        let mut status = if !recovered_files.is_empty() {
+            format!(
+                "Your {} file was damaged, so Wally reset it and kept a backup.",
+                recovered_files.join(" and ")
+            )
+        } else if manifest.items.is_empty() {
             String::from("Click Refresh to download global Bing wallpapers.")
         } else {
             String::new()
@@ -1445,7 +1461,7 @@ impl WallyApp {
                 12,
                 column![
                     text("Open Source & Community").size(13).color(p.text),
-                    text("Built openly in India by Swami Mishra with Gemini / Antigravity. Pull requests and issues welcome on GitHub.")
+                    text("Built openly in India by Swami Mishra with Claude and Gemini / Antigravity. Pull requests and issues welcome on GitHub.")
                         .size(11)
                         .color(p.muted),
                 ]
