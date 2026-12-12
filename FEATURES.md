@@ -1,6 +1,6 @@
 # Wally Feature Map
 
-What Wally can do today, and what's still coming. Up to date with **v0.5.2** and everything merged into `main` since.
+What Wally can do today, and what's still coming. Up to date with **v0.5.3** and everything merged into `main` since.
 
 **Legend:** ✅ Working · 🟡 Partly working · 🗓️ Planned · ❌ Not planned
 
@@ -112,7 +112,7 @@ flowchart LR
 | Headless `--update` that exits | ✅ | 0 MB idle by default; `--dry-run` and `--force` flags. |
 | Zero-UAC scheduled task | ✅ | Per-user logon + daily trigger, `--install-task` / `--uninstall-task`. |
 | Opt-in system tray | ✅ | Open, Update Today's Photo, Next Cached Photo, About Today's Photo, Quit (`wally-app/src/tray.rs`). |
-| Single instance, debounce and retry backoff | ✅ | Named mutexes; a second launch focuses the running window. |
+| Single instance, debounce and retry backoff | ✅ | Named mutexes; a second launch focuses the running window. The first update after an upgrade, or after sources or markets are added, runs at once (also when the app opens) so the library fills straight away. |
 
 ## Library and cache
 

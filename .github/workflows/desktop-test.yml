@@ -172,6 +172,48 @@ jobs:
           done
           echo "::notice title=Linux XFCE::wallpaper set twice and read back from xfconf"
 
+      - name: Fill the library from every market, also right after an upgrade
+        run: |
+          cat > "$RUNNER_TEMP/library.sh" <<'SH'
+          set -eu
+          export XDG_CURRENT_DESKTOP=XFCE
+          xfwm4 >/dev/null 2>&1 & xfdesktop >/dev/null 2>&1 &
+          sleep 5
+          W=./target/release/wally
+          M="$HOME/.local/share/wally/metadata.json"
+          summary() {
+            jq -r '"\(.items | length) photos, \([.items[].entry.markets[]] | unique | length) Bing markets, \([.items[].entry.date] | unique | length) days, \([.items[].entry.source] | unique | join(", "))"' "$M"
+          }
+          $W --update --force
+          echo "After a full update: $(summary)"
+          markets=$(jq '[.items[].entry.markets[]] | unique | length' "$M")
+          days=$(jq '[.items[] | select(.entry.source == "bing") | .entry.date] | unique | length' "$M")
+          [ "$markets" -ge 10 ] || { echo "::error::only $markets Bing markets in the library"; exit 1; }
+          [ "$days" -ge 8 ] || { echo "::error::only $days days of Bing photos in the library"; exit 1; }
+          echo "::notice title=Library::$(summary)"
+
+          # Make it look like an older Wally checked a minute ago and kept one photo.
+          now=$(date +%s); today=$(date -u +%F)
+          jq --argjson now "$((now - 60))" --arg today "$today" \
+            'del(.last_fetch_scope) | .items |= .[:1] | .active_id = .items[0].entry.id
+             | .last_success_epoch_secs = $now | .last_attempt_epoch_secs = $now
+             | .last_success_date = $today | .consecutive_failures = 0' "$M" > "$M.new"
+          mv "$M.new" "$M"
+          echo "Like an older version: $(summary)"
+          out=$($W --update 2>&1) || true
+          echo "$out"
+          if echo "$out" | grep -qi "skipp"; then echo "::error::the first update after an upgrade was skipped"; exit 1; fi
+          after=$(jq '.items | length' "$M")
+          [ "$after" -gt 1 ] || { echo "::error::library still has one photo after the upgrade update"; exit 1; }
+          echo "::notice title=After an upgrade::the first update ran at once: $(summary)"
+
+          # The next scheduled update the same day waits as before.
+          out=$($W --update 2>&1) || true
+          echo "$out"
+          echo "$out" | grep -qi "skipp" || { echo "::error::a second update right away was not skipped"; exit 1; }
+          SH
+          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash "$RUNNER_TEMP/library.sh"
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -210,6 +252,12 @@ jobs:
           grep -oE 'href="[^"]*apod[^"]*"' /tmp/apod.html | sort -u | head -25
           grep -oE '"(datePublished|dateModified)"[^,]*' /tmp/apod.html | head -3
           grep -oiE '(Image )?Credit[^<]{0,120}' /tmp/apod.html | head -3
+          echo "--- Bing archive window (days per page)"
+          for idx in 0 7 8; do
+            curl -s --max-time 30 "https://www.bing.com/HPImageArchive.aspx?format=js&idx=$idx&n=8&mkt=en-US" \
+              | jq -r --arg idx "$idx" '"idx=\($idx): \(.images | length) photos, \(.images | map(.startdate) | join(" "))"' \
+              || echo "idx=$idx: no answer"
+          done
           echo "--- APOD feed"
           curl -sL --max-time 60 -o /tmp/feed.xml -w '%{http_code} %{content_type}\n' "https://science.nasa.gov/feed/apod-basic/"
           wc -c /tmp/feed.xml

@@ -414,6 +414,22 @@ impl WallyApp {
         app.warm_visible_handles();
 
         let init_task = window::oldest().map(|id| id.map_or(Message::NoOp, Message::WindowOpened));
+        // After an upgrade (or when sources or markets were added) fill the library straight
+        // away, instead of showing only what the older version kept until the next scheduled
+        // update. The same debounce as the scheduled update applies, so it is a no-op otherwise.
+        let launch_update = app.screenshot_dir.is_none()
+            && app.storage.is_some()
+            && !app.manifest.items.is_empty()
+            && updater::update_due(&app.settings, &app.manifest);
+        if launch_update {
+            app.updating = true;
+            app.status = tr("status.fetching").to_owned();
+            let update = Task::perform(
+                async { updater::run_update(false, false).map_err(|err| err.to_string()) },
+                Message::UpdateFinished,
+            );
+            return (app, Task::batch([init_task, update]));
+        }
         (app, init_task)
     }
 
