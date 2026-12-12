@@ -8,7 +8,7 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
 };
 
-use crate::icon;
+use crate::{i18n::tr, icon};
 
 /// Actions emitted when the user interacts with the system tray icon or menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,10 +61,10 @@ impl TrayController {
 
         ensure_event_handlers_installed();
 
-        let open_item = MenuItem::new("Open Wally", true, None);
-        let update_item = MenuItem::new("Update Today's Photo", true, None);
-        let next_item = MenuItem::new("Next Cached Photo", true, None);
-        let quit_item = MenuItem::new("Quit Wally", true, None);
+        let open_item = MenuItem::new(tr("tray.open"), true, None);
+        let update_item = MenuItem::new(tr("tray.update"), true, None);
+        let next_item = MenuItem::new(tr("tray.next"), true, None);
+        let quit_item = MenuItem::new(tr("tray.quit"), true, None);
 
         let ids = TrayMenuIds {
             open: open_item.id().clone(),
@@ -90,7 +90,7 @@ impl TrayController {
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
-            .with_tooltip("Wally — Daily Wallpaper")
+            .with_tooltip(tr("tray.tooltip"))
             .with_icon(icon)
             .build()
             .map_err(|err| format!("failed to create tray icon: {err}"))?;

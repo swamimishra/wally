@@ -14,6 +14,6 @@ pub use bing::{BingParser, BingRequest};
 pub use cache::{CacheManifest, CachedPhoto, PrunePlan, RotationChoice};
 pub use model::{
     BingMarket, FitMode, PhotoEntry, PhotoLicense, PhotoSourceId, PinState, RotationInterval,
-    Settings, ThemePreference, iso_date_from_unix_secs, long_date, parse_iso_date,
+    Settings, ThemePreference, date_parts, iso_date_from_unix_secs, long_date, parse_iso_date,
 };
 pub use source::{CoreError, PhotoQuery, PhotoSource};

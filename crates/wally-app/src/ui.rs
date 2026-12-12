@@ -17,18 +17,21 @@ use iced::{
 };
 use wally_core::{
     BingMarket, CacheManifest, CachedPhoto, FitMode, PhotoSourceId, RotationInterval, Settings,
-    ThemePreference, long_date,
+    ThemePreference,
 };
 
 use crate::{
-    GUI_WAKE_EVENT_NAME, icon,
+    GUI_WAKE_EVENT_NAME,
+    i18n::{self, Language, Localized, Shown, long_date, shown, tr, trf},
+    icon,
     icons::{self, Symbol},
     storage::AppStorage,
     tray::{TrayAction, TrayController, tray_subscription_stream},
     updater,
 };
 
-/// Name of the OS service that runs `wally --update` in the background.
+/// Name of the OS service that runs `wally --update` in the background (a translation key or a
+/// proper name that [`tr`] passes through unchanged).
 #[cfg(windows)]
 const SCHEDULER_NAME: &str = "Task Scheduler";
 #[cfg(target_os = "macos")]
@@ -36,21 +39,21 @@ const SCHEDULER_NAME: &str = "launchd";
 #[cfg(all(unix, not(target_os = "macos")))]
 const SCHEDULER_NAME: &str = "systemd timer";
 #[cfg(not(any(windows, unix)))]
-const SCHEDULER_NAME: &str = "Background updates";
+const SCHEDULER_NAME: &str = "scheduler.generic";
 
 #[cfg(windows)]
-const THEME_HINT: &str = "Match Windows setting or choose manually";
+const THEME_HINT: &str = "theme.hint_windows";
 #[cfg(not(windows))]
-const THEME_HINT: &str = "Match system setting or choose manually";
+const THEME_HINT: &str = "theme.hint_system";
 
 #[cfg(windows)]
-const LOCK_SCREEN_LABEL: &str = "Update Windows lock screen";
+const LOCK_SCREEN_LABEL: &str = "lock.windows";
 #[cfg(target_os = "macos")]
-const LOCK_SCREEN_LABEL: &str = "Update lock screen (not available on macOS)";
+const LOCK_SCREEN_LABEL: &str = "lock.macos";
 #[cfg(all(unix, not(target_os = "macos")))]
-const LOCK_SCREEN_LABEL: &str = "Update lock screen (GNOME only)";
+const LOCK_SCREEN_LABEL: &str = "lock.gnome";
 #[cfg(not(any(windows, unix)))]
-const LOCK_SCREEN_LABEL: &str = "Update lock screen";
+const LOCK_SCREEN_LABEL: &str = "lock.generic";
 
 const MAX_PREVIEW_HANDLES: usize = 3;
 const MAX_THUMB_HANDLES: usize = 48;
@@ -122,12 +125,22 @@ enum FeedbackCategory {
 impl FeedbackCategory {
     const ALL: [Self; 3] = [Self::Bug, Self::Feature, Self::Question];
 
+    /// English name, used in the GitHub issue so maintainers can read it.
     const fn label(self) -> &'static str {
         match self {
             Self::Bug => "Bug report",
             Self::Feature => "Feature idea",
             Self::Question => "Question",
         }
+    }
+
+    /// Name shown in the app, in the current language.
+    fn shown(self) -> &'static str {
+        tr(match self {
+            Self::Bug => "feedback.bug",
+            Self::Feature => "feedback.feature",
+            Self::Question => "feedback.question",
+        })
     }
 }
 
@@ -297,6 +310,7 @@ enum Message {
     RetentionSelected(usize),
     SourceSelected(PhotoSourceId),
     MarketSelected(BingMarket),
+    LanguageSelected(Language),
     ToggleFillAllSources(bool),
     NasaKeyChanged(String),
     ScreenshotStep(usize),
@@ -322,12 +336,18 @@ impl WallyApp {
         let mut settings = match storage.as_ref().map(AppStorage::load_settings_checked) {
             Some(Ok((loaded, backup))) => {
                 if backup.is_some() {
-                    recovered_files.push("settings");
+                    recovered_files.push(tr("status.recovered_settings"));
                 }
                 loaded
             }
             _ => Settings::default(),
         };
+        // README screenshots stay in English; otherwise follow the saved language.
+        i18n::set_language(if screenshot_dir.is_some() {
+            Language::En
+        } else {
+            Language::from_code(&settings.language)
+        });
         if !settings.deduplicate_photos {
             settings.deduplicate_photos = true;
             if let Some(store) = &storage {
@@ -337,7 +357,7 @@ impl WallyApp {
         let mut manifest = match storage.as_ref().map(AppStorage::load_manifest_checked) {
             Some(Ok((loaded, backup))) => {
                 if backup.is_some() {
-                    recovered_files.push("library");
+                    recovered_files.push(tr("status.recovered_library"));
                 }
                 loaded
             }
@@ -353,12 +373,12 @@ impl WallyApp {
 
         let mut tray = TrayController::new();
         let mut status = if !recovered_files.is_empty() {
-            format!(
-                "Your {} file was damaged, so Wally reset it and kept a backup.",
-                recovered_files.join(" and ")
+            trf(
+                "status.recovered",
+                &[&recovered_files.join(tr("status.and"))],
             )
         } else if manifest.items.is_empty() {
-            String::from("Click Refresh to download today's wallpapers.")
+            tr("status.click_refresh").to_owned()
         } else {
             String::new()
         };
@@ -366,9 +386,9 @@ impl WallyApp {
         if settings.background_tray_mode
             && let Err(err) = tray.set_enabled(true)
         {
-            status = format!("Tray unavailable: {err}");
+            status = trf("status.tray_unavailable", &[&err]);
         } else if start_minimized && !settings.background_tray_mode {
-            status = String::from("Started normally (enable Tray Mode in Settings to minimize).");
+            status = tr("status.started_normally").to_owned();
         }
 
         let mut app = Self {
@@ -575,9 +595,9 @@ impl WallyApp {
                 let is_fav = self.manifest.toggle_favorite(&id);
                 self.persist_manifest();
                 self.status = if is_fav {
-                    String::from("Added to Favorites.")
+                    tr("status.fav_added").to_owned()
                 } else {
-                    String::from("Removed from Favorites.")
+                    tr("status.fav_removed").to_owned()
                 };
             }
             Message::AddCollectionPhotos => match wally_platform::pick_image_files() {
@@ -590,17 +610,17 @@ impl WallyApp {
                                 self.warm_visible_handles();
                                 self.library_tab = LibraryTab::Collections;
                                 self.apply_index(0);
-                                self.status = format!("Added {count} photo(s) to My collections.");
+                                self.status = trf("status.imported", &[&count]);
                             }
                             Err(err) => {
-                                self.status = format!("Import failed: {err}");
+                                self.status = trf("status.import_failed", &[&err]);
                             }
                         }
                     }
                 }
                 Ok(_) => {}
                 Err(err) => {
-                    self.status = format!("Could not open picker: {err}");
+                    self.status = trf("status.picker_failed", &[&err]);
                 }
             },
             Message::RemoveCollectionPhoto(id) => {
@@ -612,16 +632,16 @@ impl WallyApp {
                                 .min(self.manifest.items.len().saturating_sub(1));
                             self.image_cache.clear();
                             self.warm_visible_handles();
-                            self.status = String::from("Removed from My collections.");
+                            self.status = tr("status.collection_removed").to_owned();
                         }
-                        Err(err) => self.status = format!("Remove failed: {err}"),
+                        Err(err) => self.status = trf("status.remove_failed", &[&err]),
                     }
                 }
             }
             Message::TriggerUpdate => {
                 if !self.updating {
                     self.updating = true;
-                    self.status = String::from("Fetching new wallpapers...");
+                    self.status = tr("status.fetching").to_owned();
                     return Task::perform(
                         async { updater::run_update(false, true).map_err(|err| err.to_string()) },
                         Message::UpdateFinished,
@@ -640,46 +660,51 @@ impl WallyApp {
                             self.image_cache.clear();
                             self.warm_visible_handles();
                         }
-                        self.status = msg.unwrap_or_else(|| String::from("Library up to date."));
+                        self.status = msg.unwrap_or_else(|| tr("status.up_to_date").to_owned());
                     }
                     Err(err) => {
-                        self.status = format!("Update failed: {err}");
+                        self.status = trf("status.update_failed", &[&err]);
                     }
                 }
             }
             Message::ThemeSelected(pref) => {
                 self.settings.theme_mode = pref;
                 self.persist_settings();
-                self.status = format!("Theme set to {}.", pref.label());
+                self.status = trf("status.theme_set", &[&pref.localized()]);
             }
             Message::FitModeSelected(fit) => {
                 self.settings.fit_mode = fit;
                 self.persist_settings();
-                self.status = format!("Fit mode set to {}.", fit.label());
+                self.status = trf("status.fit_set", &[&fit.localized()]);
             }
             Message::RetentionSelected(count) => {
                 self.settings.retention_days = count;
                 self.persist_settings();
-                self.status = format!("Library keeps up to {count} photos.");
+                self.status = trf("status.keep_set", &[&count]);
             }
             Message::SourceSelected(source) => {
                 self.settings.source = source;
                 self.persist_settings();
-                self.status =
-                    format!("Wallpapers now come from {source}. Click Refresh to update.");
+                self.status = trf("status.source_set", &[&source.localized()]);
+            }
+            Message::LanguageSelected(language) => {
+                self.settings.language = language.code().to_owned();
+                self.persist_settings();
+                i18n::set_language(language);
+                self.status = trf("status.language_set", &[&i18n::current().native_name()]);
             }
             Message::MarketSelected(market) => {
                 self.settings.region = market.0.to_owned();
                 self.persist_settings();
-                self.status = format!("Default Bing market set to {}.", market.place());
+                self.status = trf("status.market_set", &[&market.localized()]);
             }
             Message::ToggleFillAllSources(enabled) => {
                 self.settings.fill_library_from_all_sources = enabled;
                 self.persist_settings();
                 self.status = if enabled {
-                    String::from("The library will collect photos from every source.")
+                    tr("status.fill_on").to_owned()
                 } else {
-                    String::from("The library will collect photos from your default source only.")
+                    tr("status.fill_off").to_owned()
                 };
             }
             Message::NasaKeyChanged(key) => {
@@ -690,9 +715,9 @@ impl WallyApp {
                 self.settings.set_lock_screen = enabled;
                 self.persist_settings();
                 self.status = if enabled {
-                    String::from("Lock screen sync enabled.")
+                    tr("status.lock_on").to_owned()
                 } else {
-                    String::from("Lock screen sync disabled.")
+                    tr("status.lock_off").to_owned()
                 };
             }
             Message::RotationSelected(interval) => {
@@ -708,7 +733,7 @@ impl WallyApp {
                         self.status = msg;
                     }
                     Err(err) => {
-                        self.status = format!("Scheduler update failed: {err}");
+                        self.status = trf("status.scheduler_failed", &[&err]);
                     }
                 }
             }
@@ -717,20 +742,18 @@ impl WallyApp {
                 self.persist_settings();
                 let favorites = self.manifest.favorite_ids.len();
                 self.status = match (enabled, favorites) {
-                    (false, _) => String::from("Auto-rotate will use your whole library."),
-                    (true, 0 | 1) => String::from(
-                        "Auto-rotate will use your favorites. Mark at least two photos as favorites to start.",
-                    ),
-                    (true, n) => format!("Auto-rotate will use your {n} favorites."),
+                    (false, _) => tr("status.rotate_all").to_owned(),
+                    (true, 0 | 1) => tr("status.rotate_fav_few").to_owned(),
+                    (true, n) => trf("status.rotate_fav", &[&n]),
                 };
             }
             Message::ToggleShuffleRotation(enabled) => {
                 self.settings.shuffle_rotation = enabled;
                 self.persist_settings();
                 self.status = if enabled {
-                    String::from("Auto-rotate will pick photos in random order.")
+                    tr("status.shuffle_on").to_owned()
                 } else {
-                    String::from("Auto-rotate will go through photos in order.")
+                    tr("status.shuffle_off").to_owned()
                 };
             }
             Message::RotationTick => {
@@ -754,7 +777,7 @@ impl WallyApp {
                         }
                         Ok(None) => {}
                         Err(err) => {
-                            self.status = format!("Auto-rotate failed: {err}");
+                            self.status = trf("status.rotate_failed", &[&err]);
                         }
                     }
                 }
@@ -769,7 +792,7 @@ impl WallyApp {
                         self.status = msg;
                     }
                     Err(err) => {
-                        self.status = format!("Scheduler update failed: {err}");
+                        self.status = trf("status.scheduler_failed", &[&err]);
                     }
                 }
             }
@@ -779,15 +802,15 @@ impl WallyApp {
                 match self.tray.set_enabled(enabled) {
                     Ok(()) => {
                         self.status = if enabled {
-                            String::from("Tray icon active on taskbar.")
+                            tr("status.tray_on").to_owned()
                         } else {
-                            String::from("0 MB idle mode: closing window exits completely.")
+                            tr("status.tray_off").to_owned()
                         };
                     }
                     Err(err) => {
                         self.settings.background_tray_mode = false;
                         self.persist_settings();
-                        self.status = format!("Unable to enable tray icon: {err}");
+                        self.status = trf("status.tray_failed", &[&err]);
                     }
                 }
             }
@@ -801,21 +824,21 @@ impl WallyApp {
                 let url = self.build_github_issue_url();
                 match wally_platform::open_external_url(&url) {
                     Ok(()) => {
-                        self.status = String::from("Opened GitHub feedback form in browser.");
+                        self.status = tr("status.feedback_opened").to_owned();
                     }
                     Err(err) => {
-                        self.status = format!("Unable to open browser: {err}");
+                        self.status = trf("status.browser_failed", &[&err]);
                     }
                 }
             }
             Message::CopyDiagnostics => {
                 let diag = self.diagnostics_summary();
-                self.status = String::from("Diagnostics copied to clipboard.");
+                self.status = tr("status.diag_copied").to_owned();
                 return clipboard::write(diag);
             }
             Message::OpenUrl(url) => {
                 if let Err(err) = wally_platform::open_external_url(&url) {
-                    self.status = format!("Unable to open browser: {err}");
+                    self.status = trf("status.browser_failed", &[&err]);
                 }
             }
         }
@@ -836,7 +859,7 @@ impl WallyApp {
         if let Some(storage) = &self.storage {
             match updater::apply_cached_photo(storage, &mut self.manifest, &self.settings, &id) {
                 Ok(msg) => self.status = msg,
-                Err(err) => self.status = format!("Failed to apply: {err}"),
+                Err(err) => self.status = trf("status.apply_failed", &[&err]),
             }
         }
     }
@@ -978,12 +1001,12 @@ impl WallyApp {
                 .width(Length::Fill)
                 .padding([6, 0])
                 .align_x(Alignment::Center),
-                nav_item(Symbol::Home, "Home", ActivePanel::Home),
-                nav_item(Symbol::Library, "Library", ActivePanel::Library),
+                nav_item(Symbol::Home, tr("nav.home"), ActivePanel::Home),
+                nav_item(Symbol::Library, tr("nav.library"), ActivePanel::Library),
                 container(row![].height(Length::Fill)).height(Length::Fill),
-                nav_item(Symbol::Settings, "Settings", ActivePanel::Settings),
-                nav_item(Symbol::Feedback, "Feedback", ActivePanel::Feedback),
-                nav_item(Symbol::About, "About", ActivePanel::About),
+                nav_item(Symbol::Settings, tr("nav.settings"), ActivePanel::Settings),
+                nav_item(Symbol::Feedback, tr("nav.feedback"), ActivePanel::Feedback),
+                nav_item(Symbol::About, tr("nav.about"), ActivePanel::About),
             ]
             .spacing(6)
             .padding(6)
@@ -1005,20 +1028,17 @@ impl WallyApp {
 
     fn view_home(&self, p: WallyPalette) -> Element<'_, Message> {
         let greeting = if self.manifest.items.is_empty() {
-            "Welcome to Wally"
+            tr("home.welcome_new")
         } else {
-            "Welcome back"
+            tr("home.welcome_back")
         };
 
         let header = row![
             column![
                 text(greeting).size(19).color(p.text),
-                text(format!(
-                    "Keeps up to {} photos on this computer",
-                    self.settings.retention_days
-                ))
-                .size(11)
-                .color(p.muted),
+                text(trf("home.keeps", &[&self.settings.retention_days]))
+                    .size(11)
+                    .color(p.muted),
             ]
             .spacing(2),
             container(row![].width(Length::Fill)).width(Length::Fill),
@@ -1026,9 +1046,9 @@ impl WallyApp {
                 row![
                     icons::view(Symbol::Refresh, 14.0, p.text),
                     text(if self.updating {
-                        "Syncing..."
+                        tr("home.syncing")
                     } else {
-                        "Refresh"
+                        tr("home.refresh")
                     })
                     .size(12),
                 ]
@@ -1057,7 +1077,7 @@ impl WallyApp {
                         .border_radius(8.0)
                         .into()
                 } else {
-                    container(text("Preview unavailable offline.").size(12).color(p.muted))
+                    container(text(tr("home.preview_unavailable")).size(12).color(p.muted))
                         .width(Length::Fill)
                         .height(Length::Fixed(196.0))
                         .align_x(Alignment::Center)
@@ -1065,7 +1085,7 @@ impl WallyApp {
                         .into()
                 };
 
-            let status_tag = if is_active { " · Active" } else { "" };
+            let status_tag = if is_active { tr("home.active") } else { "" };
 
             card_box(
                 p,
@@ -1077,7 +1097,7 @@ impl WallyApp {
                     text(format!(
                         "{} · {} · {}{}",
                         long_date(&item.entry.date),
-                        item.entry.source,
+                        item.entry.source.localized(),
                         item.entry.credit,
                         status_tag
                     ))
@@ -1095,7 +1115,12 @@ impl WallyApp {
                                     14.0,
                                     if is_fav { p.heart } else { p.text },
                                 ),
-                                text(if is_fav { "Favorited" } else { "Favorite" }).size(12),
+                                text(if is_fav {
+                                    tr("home.favorited")
+                                } else {
+                                    tr("home.favorite")
+                                })
+                                .size(12),
                             ]
                             .spacing(6)
                             .align_y(Alignment::Center),
@@ -1128,10 +1153,8 @@ impl WallyApp {
                 12.0,
                 18,
                 column![
-                    text("Ready for your wallpapers").size(16).color(p.text),
-                    text("Click Refresh above to fetch today's photos from every Bing market, Wikimedia Commons and NASA.")
-                        .size(12)
-                        .color(p.muted),
+                    text(tr("home.empty_title")).size(16).color(p.text),
+                    text(tr("home.empty_body")).size(12).color(p.muted),
                 ]
                 .spacing(6)
                 .align_x(Alignment::Center)
@@ -1140,11 +1163,9 @@ impl WallyApp {
         };
 
         let recent_header = row![
-            text("Recent highlights (click to apply)")
-                .size(12)
-                .color(p.muted),
+            text(tr("home.highlights")).size(12).color(p.muted),
             container(row![].width(Length::Fill)).width(Length::Fill),
-            button(text("Open Library →").size(11).color(p.accent))
+            button(text(tr("home.open_library")).size(11).color(p.accent))
                 .padding([2, 6])
                 .style(link_button_style(p))
                 .on_press(Message::SwitchPanel(ActivePanel::Library)),
@@ -1183,9 +1204,9 @@ impl WallyApp {
             .collect();
 
         let header = row![
-            text("Library").size(19).color(p.text),
+            text(tr("nav.library")).size(19).color(p.text),
             container(row![].width(Length::Fill)).width(Length::Fill),
-            text(format!("{} Items", visible_indices.len()))
+            text(trf("library.items", &[&visible_indices.len()]))
                 .size(12)
                 .color(p.muted),
         ]
@@ -1194,19 +1215,19 @@ impl WallyApp {
         let mut tab_bar = row![
             tab_button(
                 p,
-                "Themes",
+                tr("library.themes"),
                 self.library_tab == LibraryTab::Themes,
                 Message::SwitchLibraryTab(LibraryTab::Themes),
             ),
             tab_button(
                 p,
-                "Favorites",
+                tr("library.favorites"),
                 self.library_tab == LibraryTab::Favorites,
                 Message::SwitchLibraryTab(LibraryTab::Favorites),
             ),
             tab_button(
                 p,
-                "My collections",
+                tr("library.collections"),
                 self.library_tab == LibraryTab::Collections,
                 Message::SwitchLibraryTab(LibraryTab::Collections),
             ),
@@ -1220,7 +1241,7 @@ impl WallyApp {
                 button(
                     row![
                         icons::view(Symbol::Plus, 13.0, Color::WHITE),
-                        text("Add").size(12),
+                        text(tr("library.add")).size(12),
                     ]
                     .spacing(4)
                     .align_y(Alignment::Center),
@@ -1238,18 +1259,16 @@ impl WallyApp {
                 18,
                 column![
                     text(match self.library_tab {
-                        LibraryTab::Themes => "No photos downloaded yet",
-                        LibraryTab::Favorites => "No favorites yet",
-                        LibraryTab::Collections => "Your collection is empty",
+                        LibraryTab::Themes => tr("library.empty_themes"),
+                        LibraryTab::Favorites => tr("library.empty_favorites"),
+                        LibraryTab::Collections => tr("library.empty_collections"),
                     })
                     .size(14)
                     .color(p.text),
                     text(match self.library_tab {
-                        LibraryTab::Themes =>
-                            "Click Refresh on Home to pull all unique global wallpapers.",
-                        LibraryTab::Favorites =>
-                            "Click the heart on any wallpaper to save it permanently.",
-                        LibraryTab::Collections => "Click '+ Add' above to add your own photos.",
+                        LibraryTab::Themes => tr("library.empty_themes_hint"),
+                        LibraryTab::Favorites => tr("library.empty_favorites_hint"),
+                        LibraryTab::Collections => tr("library.empty_collections_hint"),
                     })
                     .size(11)
                     .color(p.muted),
@@ -1373,13 +1392,14 @@ impl WallyApp {
         let retentions: Vec<usize> = Settings::RETENTION_PRESETS.to_vec();
         let schedule_badge = if self.task_installed {
             match self.settings.rotation_interval {
-                RotationInterval::Daily => {
-                    format!("{SCHEDULER_NAME}: Active (logon + daily, zero UAC)")
-                }
-                other => format!("{SCHEDULER_NAME}: Active ({}, 0 MB idle)", other.label()),
+                RotationInterval::Daily => trf("settings.badge_daily", &[&tr(SCHEDULER_NAME)]),
+                other => trf(
+                    "settings.badge_rotating",
+                    &[&tr(SCHEDULER_NAME), &other.localized()],
+                ),
             }
         } else {
-            format!("{SCHEDULER_NAME}: Off")
+            trf("settings.badge_off", &[&tr(SCHEDULER_NAME)])
         };
 
         let primary = match self.settings.source {
@@ -1393,15 +1413,15 @@ impl WallyApp {
                 column![
                     setting_toggle_card(
                         p,
-                        "Rotate favorites only",
-                        "Use only photos you marked as favorites",
+                        tr("settings.rotate_fav"),
+                        tr("settings.rotate_fav_hint"),
                         self.settings.rotate_favorites_only,
                         Message::ToggleRotateFavorites,
                     ),
                     setting_toggle_card(
                         p,
-                        "Shuffle",
-                        "Pick the next photo at random",
+                        tr("settings.shuffle"),
+                        tr("settings.shuffle_hint"),
                         self.settings.shuffle_rotation,
                         Message::ToggleShuffleRotation,
                     ),
@@ -1410,13 +1430,9 @@ impl WallyApp {
                 .into()
             };
         let fill_hint = match primary {
-            PhotoSourceId::WikimediaPotd => {
-                "Also add Bing (all markets) and NASA Astronomy photos to the library"
-            }
-            PhotoSourceId::NasaApod => {
-                "Also add Bing (all markets) and Wikimedia Commons photos to the library"
-            }
-            _ => "Also add Wikimedia Commons and NASA Astronomy photos to the library",
+            PhotoSourceId::WikimediaPotd => tr("settings.fill_hint_wikimedia"),
+            PhotoSourceId::NasaApod => tr("settings.fill_hint_nasa"),
+            _ => tr("settings.fill_hint_bing"),
         };
         let uses_nasa =
             primary == PhotoSourceId::NasaApod || self.settings.fill_library_from_all_sources;
@@ -1426,10 +1442,8 @@ impl WallyApp {
                 10.0,
                 10,
                 column![
-                    text("NASA API key (optional)").size(13).color(p.text),
-                    text("Empty uses NASA's shared demo key. A free personal key from api.nasa.gov allows more requests.")
-                        .size(11)
-                        .color(p.muted),
+                    text(tr("settings.nasa_key")).size(13).color(p.text),
+                    text(tr("settings.nasa_key_hint")).size(11).color(p.muted),
                     text_input("DEMO_KEY", &self.settings.nasa_api_key)
                         .on_input(Message::NasaKeyChanged)
                         .size(12)
@@ -1444,16 +1458,16 @@ impl WallyApp {
 
         scrollable(
             column![
-                text("Settings").size(19).color(p.text),
-                text("Photos").size(13).color(p.muted),
+                text(tr("nav.settings")).size(19).color(p.text),
+                text(tr("settings.photos")).size(13).color(p.muted),
                 setting_picker_card(
                     p,
-                    "Wallpaper source",
-                    "Where your daily wallpaper comes from",
+                    tr("settings.source"),
+                    tr("settings.source_hint"),
                     pick_list(
-                        PhotoSourceId::ONLINE.as_slice(),
-                        Some(primary),
-                        Message::SourceSelected
+                        shown(&PhotoSourceId::ONLINE),
+                        Some(Shown(primary)),
+                        |choice| Message::SourceSelected(choice.0)
                     )
                     .text_size(12)
                     .width(Length::Fixed(150.0))
@@ -1461,12 +1475,12 @@ impl WallyApp {
                 ),
                 setting_picker_card(
                     p,
-                    "Default Bing market",
-                    "Every market's photos go in the library; this one's becomes your wallpaper",
+                    tr("settings.market"),
+                    tr("settings.market_hint"),
                     pick_list(
-                        BingMarket::all(),
-                        Some(BingMarket::from_code(&self.settings.region)),
-                        Message::MarketSelected
+                        shown(&BingMarket::all()),
+                        Some(Shown(BingMarket::from_code(&self.settings.region))),
+                        |choice| Message::MarketSelected(choice.0)
                     )
                     .text_size(12)
                     .width(Length::Fixed(150.0))
@@ -1474,42 +1488,55 @@ impl WallyApp {
                 ),
                 setting_toggle_card(
                     p,
-                    "Fill library from every source",
+                    tr("settings.fill"),
                     fill_hint,
                     self.settings.fill_library_from_all_sources,
                     Message::ToggleFillAllSources,
                 ),
                 nasa_key,
-                text("Appearance").size(13).color(p.muted),
+                text(tr("settings.appearance")).size(13).color(p.muted),
                 setting_picker_card(
                     p,
-                    "App theme",
-                    THEME_HINT,
+                    tr("settings.theme"),
+                    tr(THEME_HINT),
                     pick_list(
-                        ThemePreference::ALL.as_slice(),
-                        Some(self.settings.theme_mode),
-                        Message::ThemeSelected
+                        shown(&ThemePreference::ALL),
+                        Some(Shown(self.settings.theme_mode)),
+                        |choice| Message::ThemeSelected(choice.0)
                     )
                     .text_size(12)
                     .width(Length::Fixed(122.0))
                     .into(),
                 ),
-                text("General").size(13).color(p.muted),
+                setting_picker_card(
+                    p,
+                    tr("settings.language"),
+                    tr("settings.language_hint"),
+                    pick_list(
+                        shown(&Language::ALL),
+                        Some(Shown(Language::from_code(&self.settings.language))),
+                        |choice| Message::LanguageSelected(choice.0)
+                    )
+                    .text_size(12)
+                    .width(Length::Fixed(122.0))
+                    .into(),
+                ),
+                text(tr("settings.general")).size(13).color(p.muted),
                 setting_toggle_card(
                     p,
-                    "Daily wallpaper refresh",
-                    "Automatically fetch new photos every day",
+                    tr("settings.daily"),
+                    tr("settings.daily_hint"),
                     self.settings.start_at_logon,
                     Message::ToggleStartAtLogon,
                 ),
                 setting_picker_card(
                     p,
-                    "Auto-rotate wallpapers",
-                    "Cycle cached wallpapers offline every few hours",
+                    tr("settings.rotate"),
+                    tr("settings.rotate_hint"),
                     pick_list(
-                        RotationInterval::ALL.as_slice(),
-                        Some(self.settings.rotation_interval),
-                        Message::RotationSelected
+                        shown(&RotationInterval::ALL),
+                        Some(Shown(self.settings.rotation_interval)),
+                        |choice| Message::RotationSelected(choice.0)
                     )
                     .text_size(12)
                     .width(Length::Fixed(122.0))
@@ -1518,27 +1545,27 @@ impl WallyApp {
                 rotation_options,
                 setting_toggle_card(
                     p,
-                    LOCK_SCREEN_LABEL,
-                    "Sync lock screen on wallpaper change",
+                    tr(LOCK_SCREEN_LABEL),
+                    tr("settings.lock_hint"),
                     self.settings.set_lock_screen,
                     Message::ToggleLockScreen,
                 ),
                 setting_toggle_card(
                     p,
-                    "Keep running in system tray",
-                    "Minimize on close (Off = 0 MB idle RAM)",
+                    tr("settings.tray"),
+                    tr("settings.tray_hint"),
                     self.settings.background_tray_mode,
                     Message::ToggleBackgroundTray,
                 ),
-                text("Display & Retention").size(13).color(p.muted),
+                text(tr("settings.display")).size(13).color(p.muted),
                 setting_picker_card(
                     p,
-                    "Wallpaper fit mode",
-                    "How images fill your display",
+                    tr("settings.fit"),
+                    tr("settings.fit_hint"),
                     pick_list(
-                        FitMode::ALL.as_slice(),
-                        Some(self.settings.fit_mode),
-                        Message::FitModeSelected
+                        shown(&FitMode::ALL),
+                        Some(Shown(self.settings.fit_mode)),
+                        |choice| Message::FitModeSelected(choice.0)
                     )
                     .text_size(12)
                     .width(Length::Fixed(104.0))
@@ -1546,8 +1573,8 @@ impl WallyApp {
                 ),
                 setting_picker_card(
                     p,
-                    "Photos to keep",
-                    "Oldest photos are removed first (about 1 to 4 MB each) · Favorites are never removed",
+                    tr("settings.keep"),
+                    tr("settings.keep_hint"),
                     pick_list(
                         retentions,
                         Some(self.settings.retention_days),
@@ -1576,7 +1603,7 @@ impl WallyApp {
             .into_iter()
             .fold(row![].spacing(6), |r, cat| {
                 r.push(
-                    button(text(cat.label()).size(12))
+                    button(text(cat.shown()).size(12))
                         .padding([5, 10])
                         .style(pill_button_style(p, self.feedback_category == cat))
                         .on_press(Message::FeedbackCategorySelected(cat)),
@@ -1584,36 +1611,31 @@ impl WallyApp {
             });
 
         column![
-            text("Feedback").size(19).color(p.text),
+            text(tr("nav.feedback")).size(19).color(p.text),
             card_box(
                 p,
                 10.0,
                 12,
                 column![
-                    text("Privacy-First Feedback").size(13).color(p.text),
-                    text("Wally sends zero telemetry. Sending feedback opens a pre-filled GitHub issue or copies diagnostics.")
-                        .size(11)
-                        .color(p.muted),
+                    text(tr("feedback.privacy")).size(13).color(p.text),
+                    text(tr("feedback.privacy_body")).size(11).color(p.muted),
                 ]
                 .spacing(4)
                 .into(),
             ),
-            text("Category").size(12).color(p.muted),
+            text(tr("feedback.category")).size(12).color(p.muted),
             cat_row,
-            text("Note (optional)").size(12).color(p.muted),
-            text_input(
-                "Describe an issue, feature idea, or comment...",
-                &self.feedback_note,
-            )
-            .on_input(Message::FeedbackNoteChanged)
-            .padding(8)
-            .size(13),
+            text(tr("feedback.note")).size(12).color(p.muted),
+            text_input(tr("feedback.note_placeholder"), &self.feedback_note,)
+                .on_input(Message::FeedbackNoteChanged)
+                .padding(8)
+                .size(13),
             row![
-                button(text("Submit on GitHub").size(12))
+                button(text(tr("feedback.submit")).size(12))
                     .padding([7, 14])
                     .style(pill_button_style(p, true))
                     .on_press(Message::SubmitFeedbackGitHub),
-                button(text("Copy Diagnostics").size(12))
+                button(text(tr("feedback.copy")).size(12))
                     .padding([7, 12])
                     .style(pill_button_style(p, false))
                     .on_press(Message::CopyDiagnostics),
@@ -1632,8 +1654,8 @@ impl WallyApp {
                     .width(Length::Fixed(44.0))
                     .height(Length::Fixed(44.0)),
                 column![
-                    text("About Wally").size(18).color(p.text),
-                    text(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                    text(tr("about.title")).size(18).color(p.text),
+                    text(trf("about.version", &[&env!("CARGO_PKG_VERSION")]))
                         .size(13)
                         .color(p.muted),
                 ]
@@ -1646,10 +1668,8 @@ impl WallyApp {
                 10.0,
                 12,
                 column![
-                    text("Lightweight Global Wallpapers").size(13).color(p.text),
-                    text("Collects free daily photos from every Bing market, Wikimedia Commons and NASA, and keeps your library on your own computer.")
-                        .size(11)
-                        .color(p.muted),
+                    text(tr("about.card1_title")).size(13).color(p.text),
+                    text(tr("about.card1_body")).size(11).color(p.muted),
                 ]
                 .spacing(4)
                 .into(),
@@ -1659,10 +1679,8 @@ impl WallyApp {
                 10.0,
                 12,
                 column![
-                    text("Zero Bloat Guarantee").size(13).color(p.text),
-                    text("Zero ads, zero telemetry, zero browser or search modifications.")
-                        .size(11)
-                        .color(p.muted),
+                    text(tr("about.card2_title")).size(13).color(p.text),
+                    text(tr("about.card2_body")).size(11).color(p.muted),
                 ]
                 .spacing(4)
                 .into(),
@@ -1672,23 +1690,27 @@ impl WallyApp {
                 10.0,
                 12,
                 column![
-                    text("Open Source & Community").size(13).color(p.text),
-                    text("Built openly in India by Swami Mishra with Claude and Gemini / Antigravity. Pull requests and issues welcome on GitHub.")
-                        .size(11)
-                        .color(p.muted),
+                    text(tr("about.card3_title")).size(13).color(p.text),
+                    text(tr("about.card3_body")).size(11).color(p.muted),
                 ]
                 .spacing(4)
                 .into(),
             ),
             row![
-                button(text("Open GitHub Repository").size(12))
+                button(text(tr("about.repo")).size(12))
                     .padding([6, 12])
                     .style(pill_button_style(p, false))
                     .on_press(Message::OpenUrl(String::from(GITHUB_REPO_URL))),
             ],
-            text("License: MIT · Made with love in India")
-                .size(11)
-                .color(p.muted),
+            text(tr("about.license")).size(11).color(p.muted),
+            // Shown only for the machine-made translations, inviting corrections.
+            text(if i18n::current() == Language::En {
+                ""
+            } else {
+                tr("about.translations")
+            })
+            .size(11)
+            .color(p.muted),
         ]
         .spacing(10)
         .height(Length::Fill)
@@ -2020,9 +2042,9 @@ fn percent_encode(input: &str) -> String {
 fn made_in_india_badge<'a>(p: WallyPalette) -> Element<'a, Message> {
     container(
         row![
-            text("Made with").size(11).color(p.muted),
+            text(tr("footer.made_with")).size(11).color(p.muted),
             icons::view(Symbol::HeartFilled, 11.0, p.heart),
-            text("in India").size(11).color(p.muted),
+            text(tr("footer.in_india")).size(11).color(p.muted),
         ]
         .spacing(4)
         .align_y(Alignment::Center),

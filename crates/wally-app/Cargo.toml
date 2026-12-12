@@ -19,6 +19,7 @@ iced.workspace = true
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sys-locale.workspace = true
 thiserror.workspace = true
 tray-icon.workspace = true
 ureq.workspace = true
