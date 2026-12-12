@@ -210,3 +210,14 @@ jobs:
           grep -oE 'href="[^"]*apod[^"]*"' /tmp/apod.html | sort -u | head -25
           grep -oE '"(datePublished|dateModified)"[^,]*' /tmp/apod.html | head -3
           grep -oiE '(Image )?Credit[^<]{0,120}' /tmp/apod.html | head -3
+          echo "--- APOD feed"
+          curl -sL --max-time 60 -o /tmp/feed.xml -w '%{http_code} %{content_type}\n' "https://science.nasa.gov/feed/apod-basic/"
+          wc -c /tmp/feed.xml
+          head -c 6000 /tmp/feed.xml; echo
+          echo "--- one day's page"
+          art=$(grep -oE 'https://science.nasa.gov/image-article/apod-[^"]+' /tmp/apod.html | head -1)
+          curl -sL --max-time 60 -o /tmp/day.html "$art"
+          echo "$art $(wc -c < /tmp/day.html)"
+          grep -oE '<meta property="og:(title|image)[^>]*>' /tmp/day.html | head -4
+          grep -oE 'https://assets.science.nasa.gov/[^"? ]+\.(jpg|jpeg|png)' /tmp/day.html | sort -u | head -6
+          grep -oE 'Credit[^<]{0,40}</[a-z]+>[^<]{0,10}(<[^>]+>[^<]{0,80}){0,4}' /tmp/day.html | head -2
