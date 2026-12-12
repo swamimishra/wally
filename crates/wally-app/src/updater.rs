@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use image::{ImageFormat, imageops::FilterType};
@@ -14,8 +14,9 @@ use ureq::{
     tls::{TlsConfig, TlsProvider},
 };
 use wally_core::{
-    BingParser, BingRequest, CacheManifest, CachedPhoto, CoreError, PhotoEntry, PhotoLicense,
-    PhotoQuery, PhotoSource, PhotoSourceId, PinState, Settings, iso_date_from_unix_secs,
+    BingMarket, BingParser, BingRequest, CacheManifest, CachedPhoto, CoreError, PhotoEntry,
+    PhotoLicense, PhotoSourceId, PinState, Settings, apod, iso_date_from_unix_secs, long_date,
+    wikimedia,
 };
 use wally_platform::{
     PlatformError, default_lock_screen_setter, default_task_scheduler, default_wallpaper_backend,
@@ -63,11 +64,24 @@ pub enum UpdateError {
     Io(#[from] std::io::Error),
 }
 
-struct BingHttpSource {
+/// Identifies Wally on every request; Wikimedia asks every client for a descriptive User-Agent.
+const USER_AGENT: &str = concat!(
+    "Wally/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/swamimishra/wally)"
+);
+/// How many recent days to ask Wikimedia Commons and NASA for.
+const EXTRA_SOURCE_DAYS: u64 = 8;
+/// Downloads stop after this long so a scheduled run ends well inside its time limit
+/// (Windows stops the task at 15 minutes); the rest are fetched on the next run.
+const DOWNLOAD_BUDGET: Duration = Duration::from_secs(9 * 60);
+const SECS_PER_DAY: u64 = 86_400;
+
+struct HttpSources {
     agent: Agent,
 }
 
-impl BingHttpSource {
+impl HttpSources {
     fn new() -> Self {
         let tls = TlsConfig::builder()
             .provider(TlsProvider::NativeTls)
@@ -75,6 +89,7 @@ impl BingHttpSource {
         let config = Agent::config_builder()
             .timeout_global(Some(METADATA_TIMEOUT))
             .timeout_connect(Some(CONNECT_TIMEOUT))
+            .user_agent(USER_AGENT)
             .tls_config(tls)
             .build();
         Self {
@@ -82,57 +97,112 @@ impl BingHttpSource {
         }
     }
 
-    fn fetch_page(
+    fn get_text(&self, url: &str) -> Result<String, CoreError> {
+        let mut resp = self
+            .agent
+            .get(url)
+            .call()
+            .map_err(|err| CoreError::Transport(err.to_string()))?;
+        resp.body_mut()
+            .read_to_string()
+            .map_err(|err| CoreError::Transport(err.to_string()))
+    }
+
+    fn fetch_bing_page(
         &self,
         market: &str,
         idx: usize,
         target_resolution: (u32, u32),
     ) -> Result<Vec<PhotoEntry>, CoreError> {
         let url = BingRequest::archive_url_with_offset(market, idx, 8);
-        let mut resp = self
-            .agent
-            .get(&url)
-            .call()
-            .map_err(|err| CoreError::Transport(err.to_string()))?;
-        let body = resp
-            .body_mut()
-            .read_to_string()
-            .map_err(|err| CoreError::Transport(err.to_string()))?;
+        let body = self.get_text(&url)?;
         BingParser::parse_response(&body, market, target_resolution)
     }
 
-    /// Probes all global regional Bing hubs across Bing's full 15-day window (`idx=0` & `idx=8`),
-    /// returning strictly unique photos sorted newest-first.
+    /// Fetches every Bing market across Bing's full 15-day window (`idx=0` and `idx=8`) and
+    /// returns unique photos, newest first. Each photo lists every market that showed it.
     ///
-    /// All 18 requests run in parallel so a slow network costs one timeout, not eighteen.
-    fn fetch_global_15_days(
+    /// The default market goes first so its titles win when a photo appears in several
+    /// markets. All requests run in parallel so a slow network costs one timeout, not thirty.
+    fn fetch_bing_all_markets(
         &self,
+        default_market: &str,
         target_resolution: (u32, u32),
     ) -> Result<Vec<PhotoEntry>, CoreError> {
-        let pages: Vec<Result<Vec<PhotoEntry>, CoreError>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = Settings::GLOBAL_BING_MARKETS
+        let first = BingMarket::from_code(default_market).0;
+        let mut markets: Vec<&str> = vec![first];
+        markets.extend(
+            Settings::GLOBAL_BING_MARKETS
+                .iter()
+                .copied()
+                .filter(|m| *m != first),
+        );
+        let pages = run_parallel(
+            markets
                 .iter()
                 .flat_map(|market| [0usize, 8usize].map(|idx| (*market, idx)))
-                .map(|(market, idx)| {
-                    scope.spawn(move || self.fetch_page(market, idx, target_resolution))
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| {
-                    handle.join().unwrap_or_else(|_| {
-                        Err(CoreError::Transport(String::from(
-                            "Bing fetch worker panicked",
-                        )))
-                    })
-                })
-                .collect()
-        });
+                .collect(),
+            |(market, idx)| self.fetch_bing_page(market, idx, target_resolution),
+        );
         merge_unique_pages(pages)
+    }
+
+    /// Fetches Wikimedia Commons' picture of the day for the last few days.
+    fn fetch_wikimedia(
+        &self,
+        now_secs: u64,
+        target_resolution: (u32, u32),
+    ) -> Result<Vec<PhotoEntry>, CoreError> {
+        let dates: Vec<String> = (0..EXTRA_SOURCE_DAYS)
+            .map(|back| iso_date_from_unix_secs(now_secs.saturating_sub(back * SECS_PER_DAY)))
+            .collect();
+        let days = run_parallel(dates, |date| {
+            let body = self.get_text(&wikimedia::potd_url(&date, target_resolution))?;
+            wikimedia::parse_potd(&body, &date).map(|entry| vec![entry])
+        });
+        merge_unique_pages(days)
+    }
+
+    /// Fetches NASA's Astronomy Picture of the Day for the last few days in one request.
+    ///
+    /// Ends at yesterday (UTC) because NASA posts each day's picture on US Eastern time and
+    /// rejects dates it hasn't reached yet.
+    fn fetch_apod(&self, now_secs: u64, api_key: &str) -> Result<Vec<PhotoEntry>, CoreError> {
+        let end = iso_date_from_unix_secs(now_secs.saturating_sub(SECS_PER_DAY));
+        let start =
+            iso_date_from_unix_secs(now_secs.saturating_sub(EXTRA_SOURCE_DAYS * SECS_PER_DAY));
+        let body = self.get_text(&apod::range_url(api_key, &start, &end))?;
+        apod::parse_range(&body)
     }
 }
 
-/// Merges per-market Bing pages (in market priority order) into unique photos, newest first.
+/// Runs `job` for every input on its own thread and returns the results in input order.
+fn run_parallel<I, F>(inputs: Vec<I>, job: F) -> Vec<Result<Vec<PhotoEntry>, CoreError>>
+where
+    I: Send,
+    F: Fn(I) -> Result<Vec<PhotoEntry>, CoreError> + Sync,
+{
+    std::thread::scope(|scope| {
+        let job = &job;
+        let handles: Vec<_> = inputs
+            .into_iter()
+            .map(|input| scope.spawn(move || job(input)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle.join().unwrap_or_else(|_| {
+                    Err(CoreError::Transport(String::from("fetch worker panicked")))
+                })
+            })
+            .collect()
+    })
+}
+
+/// Merges pages (in priority order) into unique photos, newest first.
+///
+/// When the same photo appears in several pages, its markets are combined and the newest
+/// date and the first real title are kept.
 ///
 /// # Errors
 /// Returns the last transport/parse error when every page failed.
@@ -151,14 +221,7 @@ fn merge_unique_pages(
                 for entry in page {
                     let key = entry.canonical_media_key();
                     if let Some(&pos) = seen_keys.get(&key) {
-                        if unique[pos].date < entry.date {
-                            unique[pos].date.clone_from(&entry.date);
-                        }
-                        if has_richer_title(&unique[pos].title, &entry.title) {
-                            unique[pos].title = entry.title;
-                            unique[pos].credit = entry.credit;
-                            unique[pos].license = entry.license;
-                        }
+                        merge_into(&mut unique[pos], &entry);
                     } else {
                         seen_keys.insert(key, unique.len());
                         unique.push(entry);
@@ -170,13 +233,29 @@ fn merge_unique_pages(
     }
 
     if !any_succeeded {
-        return Err(last_err.unwrap_or_else(|| {
-            CoreError::Transport(String::from("failed to reach any Bing market endpoint"))
-        }));
+        return Err(last_err
+            .unwrap_or_else(|| CoreError::Transport(String::from("no source could be reached"))));
     }
 
     unique.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
     Ok(unique)
+}
+
+/// Folds a duplicate sighting of the same photo into the entry already kept.
+fn merge_into(kept: &mut PhotoEntry, other: &PhotoEntry) {
+    if kept.date < other.date {
+        kept.date.clone_from(&other.date);
+    }
+    if has_richer_title(&kept.title, &other.title) {
+        kept.title.clone_from(&other.title);
+        kept.credit.clone_from(&other.credit);
+        kept.license = other.license.clone();
+    }
+    for market in &other.markets {
+        if !kept.markets.contains(market) {
+            kept.markets.push(market.clone());
+        }
+    }
 }
 
 fn has_richer_title(current: &str, candidate: &str) -> bool {
@@ -187,14 +266,131 @@ fn has_richer_title(current: &str, candidate: &str) -> bool {
         && !cand.eq_ignore_ascii_case("info")
 }
 
-impl PhotoSource for BingHttpSource {
-    fn id(&self) -> PhotoSourceId {
-        PhotoSourceId::Bing
-    }
+/// What one update pass fetched from each source.
+struct FetchOutcome {
+    /// Unique photos from every source that answered, newest first.
+    entries: Vec<PhotoEntry>,
+    /// Per-source result line for the dry run and the status message.
+    lines: Vec<String>,
+    /// Sources that failed, with the error text.
+    failures: Vec<(PhotoSourceId, String)>,
+}
 
-    fn fetch_recent(&self, query: &PhotoQuery) -> Result<Vec<PhotoEntry>, CoreError> {
-        self.fetch_page(&query.region, 0, query.target_resolution)
+/// The online source whose photos become the wallpaper (My Collection keeps Bing's photos,
+/// as before).
+fn primary_source(settings: &Settings) -> PhotoSourceId {
+    match settings.source {
+        PhotoSourceId::Local => PhotoSourceId::Bing,
+        other => other,
     }
+}
+
+/// Sources to fetch this run: the default one, plus the others when the library is filled
+/// from every source.
+fn sources_to_fetch(settings: &Settings) -> Vec<PhotoSourceId> {
+    let primary = primary_source(settings);
+    let mut list = vec![primary];
+    if settings.fill_library_from_all_sources {
+        list.extend(PhotoSourceId::ONLINE.into_iter().filter(|s| *s != primary));
+    }
+    list
+}
+
+fn fetch_all_sources(
+    http: &HttpSources,
+    settings: &Settings,
+    now_secs: u64,
+    target_resolution: (u32, u32),
+) -> FetchOutcome {
+    let sources = sources_to_fetch(settings);
+    let results: Vec<(PhotoSourceId, Result<Vec<PhotoEntry>, CoreError>)> =
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = sources
+                .iter()
+                .map(|source| {
+                    let source = *source;
+                    scope.spawn(move || {
+                        let result = match source {
+                            PhotoSourceId::Bing | PhotoSourceId::Local => {
+                                http.fetch_bing_all_markets(&settings.region, target_resolution)
+                            }
+                            PhotoSourceId::WikimediaPotd => {
+                                http.fetch_wikimedia(now_secs, target_resolution)
+                            }
+                            PhotoSourceId::NasaApod => {
+                                http.fetch_apod(now_secs, &settings.nasa_api_key)
+                            }
+                        };
+                        (source, result)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .zip(sources.iter())
+                .map(|(handle, source)| {
+                    handle.join().unwrap_or_else(|_| {
+                        (
+                            *source,
+                            Err(CoreError::Transport(String::from("fetch worker panicked"))),
+                        )
+                    })
+                })
+                .collect()
+        });
+
+    let mut outcome = FetchOutcome {
+        entries: Vec::new(),
+        lines: Vec::new(),
+        failures: Vec::new(),
+    };
+    for (source, result) in results {
+        match result {
+            Ok(list) => {
+                let line = if source == PhotoSourceId::Bing {
+                    let markets: std::collections::HashSet<&str> = list
+                        .iter()
+                        .flat_map(|e| e.markets.iter().map(String::as_str))
+                        .collect();
+                    format!(
+                        "{source}: {} photos from {} markets",
+                        list.len(),
+                        markets.len()
+                    )
+                } else {
+                    format!("{source}: {} photos", list.len())
+                };
+                outcome.lines.push(line);
+                outcome.entries.extend(list);
+            }
+            Err(err) => {
+                outcome.lines.push(format!("{source}: failed ({err})"));
+                outcome.failures.push((source, err.to_string()));
+            }
+        }
+    }
+    outcome
+        .entries
+        .sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
+    outcome
+}
+
+/// Orders fetched photos by which should become the wallpaper: photos from the default
+/// source first (for Bing, those shown in the default market first), newest first.
+fn wallpaper_candidates<'a>(entries: &'a [PhotoEntry], settings: &Settings) -> Vec<&'a PhotoEntry> {
+    let primary = primary_source(settings);
+    let market = BingMarket::from_code(&settings.region).0;
+    let rank = |entry: &PhotoEntry| -> u8 {
+        match (entry.source == primary, primary == PhotoSourceId::Bing) {
+            (true, true) if entry.markets.iter().any(|m| m == market) => 0,
+            (true, _) => 1,
+            (false, _) => 2,
+        }
+    };
+    let mut ordered: Vec<&PhotoEntry> = entries.iter().collect();
+    // Stable sort keeps newest-first order inside each rank.
+    ordered.sort_by_key(|entry| rank(entry));
+    ordered
 }
 
 /// Runs a single update pass and returns an optional human-readable status message.
@@ -223,40 +419,43 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     let backend = default_wallpaper_backend()?;
     let target_resolution = backend.largest_monitor_dimensions().unwrap_or((1920, 1080));
 
-    let source = BingHttpSource::new();
-    let entries = match settings.source {
-        PhotoSourceId::Bing | PhotoSourceId::Local => {
-            match source.fetch_global_15_days(target_resolution) {
-                Ok(list) => list,
-                Err(err) => {
-                    if !dry_run {
-                        manifest.record_attempt_failure(now_secs);
-                        let rot_hours = settings.rotation_interval.hours();
-                        if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
-                            let _ = storage.save_manifest(&manifest);
-                            return rotate_next_wallpaper(&storage, &mut manifest, &settings);
-                        }
-                        let _ = storage.save_manifest(&manifest);
-                    }
-                    return Err(UpdateError::Core(err));
-                }
+    let http = HttpSources::new();
+    let outcome = fetch_all_sources(&http, &settings, now_secs, target_resolution);
+
+    if outcome.entries.is_empty() {
+        let reason = outcome
+            .failures
+            .last()
+            .map_or_else(|| String::from("no photos found"), |(_, err)| err.clone());
+        if !dry_run {
+            manifest.record_attempt_failure(now_secs);
+            let rot_hours = settings.rotation_interval.hours();
+            if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
+                let _ = storage.save_manifest(&manifest);
+                return rotate_next_wallpaper(&storage, &mut manifest, &settings);
             }
+            let _ = storage.save_manifest(&manifest);
         }
-        PhotoSourceId::WikimediaPotd => {
-            return Err(UpdateError::Core(CoreError::Transport(String::from(
-                "Wikimedia Commons POTD source is scheduled for v0.5",
-            ))));
-        }
-    };
+        return Err(UpdateError::Core(CoreError::Transport(reason)));
+    }
+
+    let candidates = wallpaper_candidates(&outcome.entries, &settings);
 
     if dry_run {
-        let newest = &entries[0];
+        let pick = candidates[0];
+        let place = pick
+            .markets
+            .first()
+            .map(|m| format!(", {}", BingMarket::from_code(m).place()))
+            .unwrap_or_default();
         return Ok(Some(format!(
-            "Dry run ({} unique global entries across 15 days): {} — {} [{}]",
-            entries.len(),
-            newest.date,
-            newest.title,
-            newest.image_url
+            "Dry run ({} unique photos). {}. Would set: {} — {} ({}{place}) [{}]",
+            outcome.entries.len(),
+            outcome.lines.join("; "),
+            long_date(&pick.date),
+            pick.title,
+            pick.source,
+            pick.image_url
         )));
     }
 
@@ -264,14 +463,28 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
         deduplicate_manifest(&storage, &mut manifest);
     }
 
-    let agent = source.agent.clone();
-    let report = cache_new_entries(&storage, &mut manifest, &entries, &|url| {
+    // Download the likely wallpaper first, then the newest of the rest, and only as many as
+    // the library keeps, so nothing is downloaded just to be pruned straight away.
+    let mut to_cache: Vec<PhotoEntry> = Vec::with_capacity(outcome.entries.len());
+    to_cache.push(candidates[0].clone());
+    to_cache.extend(
+        outcome
+            .entries
+            .iter()
+            .filter(|e| e.canonical_media_key() != candidates[0].canonical_media_key())
+            .cloned(),
+    );
+    to_cache.truncate(settings.retention_days.max(1));
+
+    let agent = http.agent.clone();
+    let deadline = Instant::now() + DOWNLOAD_BUDGET;
+    let report = cache_new_entries(&storage, &mut manifest, &to_cache, Some(deadline), &|url| {
         download_image(&agent, url)
     });
 
-    // Fail the run only when nothing usable exists for any of today's entries; a single bad
+    // Fail the run only when nothing usable exists for any fetched photo; a single bad
     // photo is skipped and retried on the next run instead of blocking every future update.
-    let Some(preferred_id) = entries
+    let Some(preferred_id) = candidates
         .iter()
         .find_map(|entry| manifest.find_by_canonical_key(entry))
         .map(|item| item.entry.id.clone())
@@ -289,20 +502,23 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
 
     let mut applied_msg = String::from("Updated library.");
     if manifest.should_auto_apply()
-        && let Some(newest) = manifest
+        && let Some(chosen) = manifest
             .items
             .iter()
             .find(|item| item.entry.id == preferred_id)
     {
-        let full_abs = storage.resolve(&newest.full_path);
+        let full_abs = storage.resolve(&chosen.full_path);
         backend.set_wallpaper(&full_abs, settings.fit_mode)?;
         let lock_note = apply_lock_screen_if_enabled(&settings, &full_abs);
+        applied_msg = format!(
+            "Applied '{}' ({}, {}).{}",
+            chosen.entry.title,
+            long_date(&chosen.entry.date),
+            chosen.entry.source,
+            lock_note
+        );
         manifest.active_id = Some(preferred_id);
         manifest.last_rotated_epoch_secs = Some(now_secs);
-        applied_msg = format!(
-            "Applied '{}' ({}).{}",
-            newest.entry.title, newest.entry.date, lock_note
-        );
     }
 
     let prune_plan = manifest.plan_prune(settings.retention_days);
@@ -312,11 +528,23 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     manifest.apply_prune(&prune_plan);
     storage.save_manifest(&manifest)?;
 
+    if report.added > 0 {
+        applied_msg.push_str(&format!(" Added {} new photo(s).", report.added));
+    }
     if !report.failures.is_empty() {
         applied_msg.push_str(&format!(
             " {} photo(s) could not be downloaded and will be retried next time.",
             report.failures.len()
         ));
+    }
+    if report.deferred > 0 {
+        applied_msg.push_str(&format!(
+            " {} more will download on the next update.",
+            report.deferred
+        ));
+    }
+    for (source, err) in &outcome.failures {
+        applied_msg.push_str(&format!(" {source} could not be reached ({err})."));
     }
     Ok(Some(applied_msg))
 }
@@ -393,6 +621,7 @@ pub fn import_local_photos(
                 label: String::from("Personal photo"),
                 source_url: None,
             },
+            markets: Vec::new(),
         };
         manifest.upsert(CachedPhoto {
             entry,
@@ -546,6 +775,8 @@ struct CacheReport {
     added: usize,
     /// Entries that failed to download or decode, with the error text.
     failures: Vec<(String, String)>,
+    /// Entries left for the next run because the download time budget ran out.
+    deferred: usize,
 }
 
 /// Image downloader used by the update pass (swapped for a fake in tests).
@@ -559,20 +790,24 @@ fn cache_new_entries(
     storage: &AppStorage,
     manifest: &mut CacheManifest,
     entries: &[PhotoEntry],
+    deadline: Option<Instant>,
     fetch: FetchFn<'_>,
 ) -> CacheReport {
     let mut report = CacheReport::default();
+    let mut changed_existing = false;
     for entry in entries {
         if let Some(existing) = manifest
             .items
             .iter_mut()
             .find(|item| item.entry.canonical_media_key() == entry.canonical_media_key())
         {
-            if has_richer_title(&existing.entry.title, &entry.title) {
-                existing.entry.title = entry.title.clone();
-                existing.entry.credit = entry.credit.clone();
-                existing.entry.license = entry.license.clone();
-            }
+            let before = existing.entry.clone();
+            merge_into(&mut existing.entry, entry);
+            changed_existing |= existing.entry != before;
+            continue;
+        }
+        if deadline.is_some_and(|limit| Instant::now() >= limit) {
+            report.deferred += 1;
             continue;
         }
         match ensure_cached_entry(storage, entry, fetch) {
@@ -583,6 +818,9 @@ fn cache_new_entries(
             }
             Err(err) => report.failures.push((entry.id.clone(), err.to_string())),
         }
+    }
+    if changed_existing {
+        let _ = storage.save_manifest(manifest);
     }
     report
 }
@@ -751,6 +989,7 @@ mod tests {
                 label: String::from("test"),
                 source_url: None,
             },
+            markets: vec![market.to_owned()],
         }
     }
 
@@ -801,6 +1040,105 @@ mod tests {
     }
 
     #[test]
+    fn merge_lists_every_market_that_showed_a_photo() {
+        let pages = vec![
+            Ok(vec![bing_entry("2026-12-12", "Alps", "en-IN", "Alps")]),
+            Ok(vec![bing_entry("2026-12-12", "Alps", "de-DE", "Alpen")]),
+            Ok(vec![bing_entry("2026-12-12", "Alps", "en-IN", "Alps")]),
+        ];
+        let merged = merge_unique_pages(pages).expect("merged");
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].markets, vec!["en-IN", "de-DE"]);
+        assert_eq!(
+            merged[0].title, "Alps",
+            "the first (default) market's title wins"
+        );
+    }
+
+    #[test]
+    fn wallpaper_comes_from_the_default_source_and_market() {
+        let mut settings = Settings {
+            region: String::from("ja-JP"),
+            ..Settings::default()
+        };
+        let mut wiki = bing_entry("2026-12-12", "Wiki", "", "Lake");
+        wiki.source = PhotoSourceId::WikimediaPotd;
+        wiki.markets.clear();
+        let entries = vec![
+            wiki.clone(),
+            bing_entry("2026-12-12", "Usa", "en-US", "Canyon"),
+            bing_entry("2026-12-11", "Fuji", "ja-JP", "Fuji"),
+        ];
+        let picks = wallpaper_candidates(&entries, &settings);
+        assert_eq!(
+            picks[0].title, "Fuji",
+            "newest photo shown in the default market"
+        );
+        assert_eq!(picks[1].title, "Canyon");
+        assert_eq!(picks[2].title, "Lake");
+
+        settings.source = PhotoSourceId::WikimediaPotd;
+        assert_eq!(wallpaper_candidates(&entries, &settings)[0].title, "Lake");
+    }
+
+    #[test]
+    fn fills_the_library_from_every_source_only_when_asked() {
+        let mut settings = Settings::default();
+        assert_eq!(
+            sources_to_fetch(&settings),
+            vec![
+                PhotoSourceId::Bing,
+                PhotoSourceId::WikimediaPotd,
+                PhotoSourceId::NasaApod
+            ]
+        );
+        settings.source = PhotoSourceId::NasaApod;
+        assert_eq!(sources_to_fetch(&settings)[0], PhotoSourceId::NasaApod);
+        settings.fill_library_from_all_sources = false;
+        assert_eq!(sources_to_fetch(&settings), vec![PhotoSourceId::NasaApod]);
+        settings.source = PhotoSourceId::Local;
+        assert_eq!(sources_to_fetch(&settings), vec![PhotoSourceId::Bing]);
+    }
+
+    #[test]
+    fn downloads_stop_at_the_time_budget_and_wait_for_the_next_run() {
+        let (storage, root) = temp_storage("budget");
+        let mut manifest = CacheManifest::default();
+        let entries = vec![
+            bing_entry("2026-12-08", "One", "en-US", "One"),
+            bing_entry("2026-12-07", "Two", "en-US", "Two"),
+        ];
+        let good = jpeg_bytes();
+        let fetch = |_: &str| Ok(good.clone());
+        let past = Instant::now();
+        let report = cache_new_entries(&storage, &mut manifest, &entries, Some(past), &fetch);
+        assert_eq!(report.added, 0);
+        assert_eq!(report.deferred, 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_photo_already_in_the_library_gains_new_markets() {
+        let (storage, root) = temp_storage("markets");
+        let mut manifest = CacheManifest::default();
+        let good = jpeg_bytes();
+        let fetch = |_: &str| Ok(good.clone());
+        let first = vec![bing_entry("2026-12-08", "Alps", "en-US", "Alps")];
+        cache_new_entries(&storage, &mut manifest, &first, None, &fetch);
+        let again = vec![bing_entry("2026-12-08", "Alps", "fr-FR", "Alpes")];
+        let report = cache_new_entries(&storage, &mut manifest, &again, None, &fetch);
+        assert_eq!(report.added, 0);
+        assert_eq!(manifest.items[0].entry.markets, vec!["en-US", "fr-FR"]);
+        assert_eq!(
+            storage.load_manifest().expect("saved").items[0]
+                .entry
+                .markets,
+            vec!["en-US", "fr-FR"]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn one_failed_download_does_not_stop_the_others() {
         let (storage, root) = temp_storage("skip");
         let mut manifest = CacheManifest::default();
@@ -817,7 +1155,7 @@ mod tests {
             }
         };
 
-        let report = cache_new_entries(&storage, &mut manifest, &entries, &fetch);
+        let report = cache_new_entries(&storage, &mut manifest, &entries, None, &fetch);
         assert_eq!(report.added, 1);
         assert_eq!(report.failures.len(), 1);
         assert_eq!(manifest.items.len(), 1);

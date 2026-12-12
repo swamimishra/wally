@@ -16,7 +16,8 @@ use iced::{
     window,
 };
 use wally_core::{
-    CacheManifest, CachedPhoto, FitMode, PhotoSourceId, RotationInterval, Settings, ThemePreference,
+    BingMarket, CacheManifest, CachedPhoto, FitMode, PhotoSourceId, RotationInterval, Settings,
+    ThemePreference, long_date,
 };
 
 use crate::{
@@ -277,6 +278,10 @@ enum Message {
     ThemeSelected(ThemePreference),
     FitModeSelected(FitMode),
     RetentionSelected(usize),
+    SourceSelected(PhotoSourceId),
+    MarketSelected(BingMarket),
+    ToggleFillAllSources(bool),
+    NasaKeyChanged(String),
     RotationSelected(RotationInterval),
     RotationTick,
     ToggleLockScreen(bool),
@@ -585,10 +590,34 @@ impl WallyApp {
                 self.persist_settings();
                 self.status = format!("Fit mode set to {}.", fit.label());
             }
-            Message::RetentionSelected(days) => {
-                self.settings.retention_days = days;
+            Message::RetentionSelected(count) => {
+                self.settings.retention_days = count;
                 self.persist_settings();
-                self.status = format!("Retention set to {days} days.");
+                self.status = format!("Library keeps up to {count} photos.");
+            }
+            Message::SourceSelected(source) => {
+                self.settings.source = source;
+                self.persist_settings();
+                self.status =
+                    format!("Wallpapers now come from {source}. Click Refresh to update.");
+            }
+            Message::MarketSelected(market) => {
+                self.settings.region = market.0.to_owned();
+                self.persist_settings();
+                self.status = format!("Default Bing market set to {}.", market.place());
+            }
+            Message::ToggleFillAllSources(enabled) => {
+                self.settings.fill_library_from_all_sources = enabled;
+                self.persist_settings();
+                self.status = if enabled {
+                    String::from("The library will collect photos from every source.")
+                } else {
+                    String::from("The library will collect photos from your default source only.")
+                };
+            }
+            Message::NasaKeyChanged(key) => {
+                self.settings.nasa_api_key = key.trim().to_owned();
+                self.persist_settings();
             }
             Message::ToggleLockScreen(enabled) => {
                 self.settings.set_lock_screen = enabled;
@@ -963,8 +992,11 @@ impl WallyApp {
                     img_view,
                     text(&item.entry.title).size(16).color(p.text),
                     text(format!(
-                        "{} · {}{}",
-                        item.entry.date, item.entry.credit, status_tag
+                        "{} · {} · {}{}",
+                        long_date(&item.entry.date),
+                        item.entry.source,
+                        item.entry.credit,
+                        status_tag
                     ))
                     .size(11)
                     .color(p.muted),
@@ -1169,7 +1201,8 @@ impl WallyApp {
                     text(&selected.entry.title).size(13).color(p.text),
                     text(format!(
                         "{} · {}",
-                        selected.entry.date, selected.entry.credit
+                        long_date(&selected.entry.date),
+                        selected.entry.credit
                     ))
                     .size(11)
                     .color(p.muted),
@@ -1233,7 +1266,7 @@ impl WallyApp {
                             .border_radius(6.0)
                             .into()
                     } else {
-                        container(text(&item.entry.date).size(10).color(p.muted))
+                        container(text(long_date(&item.entry.date)).size(10).color(p.muted))
                             .width(Length::Fixed(tile_width))
                             .height(Length::Fixed(tile_height))
                             .align_x(Alignment::Center)
@@ -1266,9 +1299,81 @@ impl WallyApp {
             format!("{SCHEDULER_NAME}: Off")
         };
 
+        let primary = match self.settings.source {
+            PhotoSourceId::Local => PhotoSourceId::Bing,
+            other => other,
+        };
+        let fill_hint = match primary {
+            PhotoSourceId::WikimediaPotd => {
+                "Also add Bing (all markets) and NASA Astronomy photos to the library"
+            }
+            PhotoSourceId::NasaApod => {
+                "Also add Bing (all markets) and Wikimedia Commons photos to the library"
+            }
+            _ => "Also add Wikimedia Commons and NASA Astronomy photos to the library",
+        };
+        let uses_nasa =
+            primary == PhotoSourceId::NasaApod || self.settings.fill_library_from_all_sources;
+        let nasa_key: Element<'_, Message> = if uses_nasa {
+            card_box(
+                p,
+                10.0,
+                10,
+                column![
+                    text("NASA API key (optional)").size(13).color(p.text),
+                    text("Empty uses NASA's shared demo key. A free personal key from api.nasa.gov allows more requests.")
+                        .size(11)
+                        .color(p.muted),
+                    text_input("DEMO_KEY", &self.settings.nasa_api_key)
+                        .on_input(Message::NasaKeyChanged)
+                        .size(12)
+                        .padding(6),
+                ]
+                .spacing(4)
+                .into(),
+            )
+        } else {
+            column![].into()
+        };
+
         scrollable(
             column![
                 text("Settings").size(19).color(p.text),
+                text("Photos").size(13).color(p.muted),
+                setting_picker_card(
+                    p,
+                    "Wallpaper source",
+                    "Where your daily wallpaper comes from",
+                    pick_list(
+                        PhotoSourceId::ONLINE.as_slice(),
+                        Some(primary),
+                        Message::SourceSelected
+                    )
+                    .text_size(12)
+                    .width(Length::Fixed(150.0))
+                    .into(),
+                ),
+                setting_picker_card(
+                    p,
+                    "Default Bing market",
+                    "Bing shows a different photo in each country. Every market's photo goes in the library; this one becomes your wallpaper.",
+                    pick_list(
+                        BingMarket::all(),
+                        Some(BingMarket::from_code(&self.settings.region)),
+                        Message::MarketSelected
+                    )
+                    .text_size(12)
+                    .width(Length::Fixed(150.0))
+                    .into(),
+                ),
+                setting_toggle_card(
+                    p,
+                    "Fill library from every source",
+                    fill_hint,
+                    self.settings.fill_library_from_all_sources,
+                    Message::ToggleFillAllSources,
+                ),
+                nasa_key,
                 text("Appearance").size(13).color(p.muted),
                 setting_picker_card(
                     p,
@@ -1287,7 +1392,7 @@ impl WallyApp {
                 setting_toggle_card(
                     p,
                     "Daily wallpaper refresh",
-                    "Automatically fetch unique global Bing photos",
+                    "Automatically fetch new photos every day",
                     self.settings.start_at_logon,
                     Message::ToggleStartAtLogon,
                 ),
@@ -1334,8 +1439,8 @@ impl WallyApp {
                 ),
                 setting_picker_card(
                     p,
-                    "History retention (days)",
-                    "90-day wallpapers stored on your system · Favorites never prune",
+                    "Photos to keep",
+                    "Oldest photos are removed first (about 1 to 4 MB each) · Favorites are never removed",
                     pick_list(
                         retentions,
                         Some(self.settings.retention_days),

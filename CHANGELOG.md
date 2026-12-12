@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned
-- **v0.5:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
+### Added
+- **Every Bing market in the library:** Wally now fetches all 15 Bing markets (United States, United Kingdom, India, Australia, Canada, New Zealand, Germany, France, French Canada, Spain, Italy, Brazil, Japan, China and Rest of world) and remembers which markets showed each photo. Pick a **Default Bing market** in Settings to choose which one becomes your wallpaper.
+- **Wikimedia Commons Picture of the Day:** a new free source with no key. Each photo keeps its author and licence (for example CC BY-SA 4.0) and a link to its file page.
+- **NASA Astronomy Picture of the Day:** a new free source. It uses NASA's shared demo key by default; you can add your own free key in Settings for more requests. Videos are skipped, and each photo keeps its copyright line or "Public domain (NASA)".
+- **Wallpaper source picker and "Fill library from every source":** choose where your wallpaper comes from; by default the library collects photos from all three online sources.
+
+### Changed
+- **Dates are written out:** the app shows "Saturday, 12 December 2026" instead of "2026-12-12".
+- **"Photos to keep" replaces "History retention (days)":** the setting always counted photos, not days. A 200-photo option is added; favorites and the current wallpaper are never removed.
+- Each update downloads at most as many photos as the library keeps, the likely wallpaper first, and stops downloading after 9 minutes so a scheduled run ends inside its 15-minute limit; the rest download on the next run.
+- `wally --update --dry-run` lists what each source returned and which photo would be set.
 
 ## [0.4.0] - 2026-12-12
 

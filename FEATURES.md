@@ -9,10 +9,11 @@ flowchart LR
     W((Wally v0.4.0))
 
     W --> SRC[Photo sources]
-    SRC --> S1[Bing global 15-day sync ✅]
+    SRC --> S1[Bing: all 15 markets, 15 days ✅]
     SRC --> S2[Cross-market duplicate removal ✅]
-    SRC --> S3[Region selection 🟡]
-    SRC --> S4[Wikimedia Commons POTD 🗓️]
+    SRC --> S3[Default market and source ✅]
+    SRC --> S4[Wikimedia Commons POTD ✅]
+    SRC --> S5[NASA APOD ✅]
 
     W --> APPLY[Wallpaper]
     APPLY --> A1[All monitors, 5 fit modes ✅]
@@ -50,11 +51,14 @@ flowchart LR
 
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
-| Bing daily photo feed | ✅ | Probes 9 regional Bing hubs across Bing's 15-day archive (`wally-core/src/bing.rs`, `wally-app/src/updater.rs`). |
+| Bing daily photo feed | ✅ | Fetches all 15 Bing markets across Bing's 15-day archive and records which markets showed each photo (`wally-core/src/bing.rs`, `wally-app/src/updater.rs`). |
 | Duplicate removal across markets | ✅ | The same `OHR.<slug>` image is stored once (`Settings::deduplicate_photos`). |
 | UHD or 1080p selection | ✅ | Picks `_UHD.jpg` when the largest monitor is above 1920x1080. |
-| Region / market setting | 🟡 | Stored in `settings.json` and kept for CLI compatibility, but the global sync fetches all hubs regardless. |
-| Wikimedia Commons Picture of the Day | 🗓️ | Planned for v0.5 ([#7](https://github.com/swamimishra/wally/issues/7)). The source exists in settings but returns "scheduled for v0.5". |
+| Default Bing market | ✅ | Settings → **Default Bing market** picks which market's photo becomes the wallpaper; every market's photos still go in the library. |
+| Wikimedia Commons Picture of the Day | ✅ | No key. Keeps author, licence and file page (`wally-core/src/wikimedia.rs`). Closes [#7](https://github.com/swamimishra/wally/issues/7). |
+| NASA Astronomy Picture of the Day | ✅ | Shared `DEMO_KEY` by default, optional personal key in Settings. Videos skipped; copyright or public-domain credit kept (`wally-core/src/apod.rs`). |
+| Wallpaper source and "fill library from every source" | ✅ | Pick the source for your wallpaper; by default the library collects from all three. |
+| Unsplash, Pexels | ❌ | Left out: they need a registered developer key and have attribution and hotlinking rules that don't fit a keyless app. |
 
 ## Wallpaper
 
@@ -82,7 +86,8 @@ flowchart LR
 | Offline-first startup | ✅ | Paints from `metadata.json` and pre-sized thumbnails; never waits on the network. |
 | Favorites | ✅ | Favorited photos are protected from pruning. |
 | My collections | ✅ | Import your own JPG/PNG files from Explorer, and remove them. |
-| Rolling retention | ✅ | 15, 30, 60 or 90 days (default 90); active, pinned and favorite photos are kept. |
+| Photos to keep | ✅ | 15, 30, 60, 90 or 200 online photos (default 90); oldest go first, and active, pinned and favorite photos are kept. |
+| Written-out dates | ✅ | "Saturday, 12 December 2026" everywhere in the app (`wally_core::long_date`). |
 
 ## Desktop app
 
