@@ -21,6 +21,7 @@ pub enum Symbol {
     Refresh,
     Plus,
     Trash,
+    ChevronDown,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -192,6 +193,14 @@ impl<Message> canvas::Program<Message> for VectorIcon {
                     b.line_to(p(0.72, 0.28));
                 });
                 frame.stroke(&trash, stroke);
+            }
+            Symbol::ChevronDown => {
+                let chevron = Path::new(|b| {
+                    b.move_to(p(0.20, 0.36));
+                    b.line_to(p(0.50, 0.66));
+                    b.line_to(p(0.80, 0.36));
+                });
+                frame.stroke(&chevron, stroke);
             }
         }
 
