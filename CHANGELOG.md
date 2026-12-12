@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-12
+
+Fixes and better macOS and Linux support, tested on real desktops.
+
 ### Added
 - **Automatic releases:** merging a version change into `main` now builds every download and publishes the GitHub Release by itself, with the notes from this changelog.
 - **Wallpaper portal on Linux:** when the desktop's own tool fails, or on a desktop Wally doesn't know, it asks the desktop's standard wallpaper portal. Inside Flatpak it uses only the portal, so the Flatpak build can now change the wallpaper.
