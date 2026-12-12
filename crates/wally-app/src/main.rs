@@ -47,6 +47,10 @@ struct Cli {
     /// Start hidden in the system tray when background tray mode is enabled.
     #[arg(long)]
     minimized: bool,
+
+    /// Save a PNG of each main screen into this folder, then exit (used to make README screenshots).
+    #[arg(long, value_name = "DIR", hide = true)]
+    screenshots: Option<std::path::PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -87,7 +91,7 @@ fn main() -> ExitCode {
             let _ = signal_wake(GUI_WAKE_EVENT_NAME);
             return ExitCode::SUCCESS;
         };
-        if let Err(err) = ui::run(cli.minimized) {
+        if let Err(err) = ui::run(cli.minimized, cli.screenshots) {
             eprintln!("wally UI failed: {err}");
             ExitCode::FAILURE
         } else {

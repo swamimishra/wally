@@ -22,6 +22,20 @@
 
 ---
 
+## Screenshots
+
+Real screenshots, taken automatically by the [Screenshots workflow](.github/workflows/screenshots.yml) on GitHub's Windows, macOS and Linux machines with that day's photos.
+
+| Windows | macOS | Linux |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/windows/home.png" alt="Wally home screen on Windows" width="260" /> | <img src="docs/screenshots/macos/home.png" alt="Wally home screen on macOS" width="260" /> | <img src="docs/screenshots/linux/home.png" alt="Wally home screen on Linux" width="260" /> |
+
+| Library | Settings: source and market | Dark theme |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/windows/library.png" alt="Wally library" width="260" /> | <img src="docs/screenshots/windows/settings.png" alt="Wally settings with wallpaper source and Bing market pickers" width="260" /> | <img src="docs/screenshots/windows/home-dark.png" alt="Wally home screen in dark theme" width="260" /> |
+
+---
+
 ## Install on Windows
 
 Download **`Wally-Setup-<version>-x86_64.exe`** from [GitHub Releases](https://github.com/swamimishra/wally/releases) for a clean, zero-UAC Windows installation wizard (Desktop & Start Menu shortcuts, optional daily background updates, optional system tray mode, and clean Apps & Features uninstall)—or download portable `wally.exe`.
