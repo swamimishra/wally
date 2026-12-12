@@ -14,6 +14,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.3** and
 | A library of saved photos you can browse and pick from | ✅ |
 | Favourites that are never deleted | ✅ |
 | Add your own pictures | ✅ |
+| Use a folder of your own photos as your wallpaper, like a photo wall | ✅ |
 | Switch to another saved photo every 1, 3, 6 or 12 hours, even offline | ✅ |
 | Rotate through only your favourites, in order or shuffled | ✅ |
 | Pause wallpaper changes, and hide photos you don't want to see again | ✅ |
@@ -44,6 +45,7 @@ flowchart LR
     SRC --> S3[Default market and source ✅]
     SRC --> S4[Wikimedia Commons POTD ✅]
     SRC --> S5[NASA APOD ✅]
+    SRC --> S6[Your own photo folders ✅]
 
     W --> APPLY[Wallpaper]
     APPLY --> A1[All monitors, 7 fit modes ✅]
@@ -127,6 +129,7 @@ flowchart LR
 | Offline-first startup | ✅ | Paints from `metadata.json` and pre-sized thumbnails; never waits on the network. |
 | Favorites | ✅ | Favorited photos are protected from pruning and can be the only photos auto-rotate uses. |
 | Hide photos | ✅ | `CacheManifest::hide` moves a photo, and its copies from other Bing markets, from `items` to `hidden` in `metadata.json`, dropping it from favorites, the pin and the wallpaper. Its files stay so **Unhide** can bring it back. Updates never download or set a hidden photo again (`wally-core/src/cache.rs`, `wally-app/src/updater.rs`). |
+| Photo folders | ✅ | Wallpaper source `PhotoSourceId::Folder` with `Settings::photo_folders`. `folders::scan` lists JPG and PNG files up to 4 levels deep (at most 10,000; hidden files and folder links skipped); `folders::next_photo` picks the next by path or at random with shuffle. Only the photo on screen is kept in `metadata.json`, pointing at the original, with its previews in `cache/folder/`. Originals are never written or deleted: pruning skips them and `AppStorage::remove_if_exists` refuses any path outside the data folder (`wally-app/src/folders.rs`, `wally-app/src/updater.rs`). The daily change happens before the online fetch, so it works offline. |
 | My collections | ✅ | Import your own JPG/PNG files with the file picker, and remove them. |
 | Photos to keep | ✅ | 15, 30, 60, 90 or 200 online photos (default 90); oldest go first, and active, pinned and favorite photos are kept. |
 | Written-out dates | ✅ | "Saturday, 12 December 2026" everywhere in the app, in the chosen language (`i18n::long_date`). |

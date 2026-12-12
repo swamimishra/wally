@@ -15,6 +15,9 @@ pub enum PhotoSourceId {
     WikimediaPotd,
     /// NASA Astronomy Picture of the Day (free; works without a personal API key).
     NasaApod,
+    /// Photos in folders the user picked on their own computer. Wally reads them where they
+    /// are and never changes, moves or deletes them.
+    Folder,
 }
 
 impl PhotoSourceId {
@@ -26,7 +29,23 @@ impl PhotoSourceId {
             Self::Local => "My Collection",
             Self::WikimediaPotd => "Wikimedia Commons",
             Self::NasaApod => "NASA Astronomy",
+            Self::Folder => "My photo folders",
         }
+    }
+
+    /// Where the daily wallpaper can come from, in the order the Settings list shows them.
+    pub const WALLPAPER: [Self; 4] = [
+        Self::Bing,
+        Self::WikimediaPotd,
+        Self::NasaApod,
+        Self::Folder,
+    ];
+
+    /// `true` for photos that belong to the user (imported or in their folders): they are
+    /// never pruned, and a folder photo's file is never deleted.
+    #[must_use]
+    pub const fn is_users_own(self) -> bool {
+        matches!(self, Self::Local | Self::Folder)
     }
 
     /// Online sources that can fill the library and supply the daily wallpaper.
@@ -139,6 +158,7 @@ impl PhotoEntry {
             PhotoSourceId::Local => return format!("local:{}", self.id),
             PhotoSourceId::WikimediaPotd => return format!("wikimedia:{}", self.id),
             PhotoSourceId::NasaApod => return format!("apod:{}", self.id),
+            PhotoSourceId::Folder => return format!("folder:{}", self.id),
             PhotoSourceId::Bing => {}
         }
         if let Some(slug) = extract_bing_ohr_slug(&self.image_url) {
@@ -387,6 +407,9 @@ pub struct Settings {
     /// Keeps the current wallpaper: the daily update still fills the library but doesn't change
     /// the wallpaper, and rotation doesn't run. Setting a photo by hand still works.
     pub pause_changes: bool,
+    /// Folders of the user's own photos, used when [`Self::source`] is
+    /// [`PhotoSourceId::Folder`].
+    pub photo_folders: Vec<String>,
     /// Screen language code (`"system"`, `"en"`, `"es"`, `"zh-Hans"`, ...).
     pub language: String,
     /// Check GitHub once a day for a newer version and show a notice (nothing is installed).
@@ -428,6 +451,7 @@ impl Default for Settings {
             rotate_favorites_only: false,
             shuffle_rotation: false,
             pause_changes: false,
+            photo_folders: Vec::new(),
             language: String::from("system"),
             check_for_new_versions: true,
         }

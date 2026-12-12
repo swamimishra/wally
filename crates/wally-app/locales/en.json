@@ -222,5 +222,14 @@
   "status.unhidden": "\"{0}\" is back in your library.",
   "status.hide_failed": "Couldn't save that change: {0}",
   "update.updated_paused": "Updated library. Wallpaper changes are paused.",
-  "update.only_hidden": "No new photos today: you've hidden all of them."
+  "update.only_hidden": "No new photos today: you've hidden all of them.",
+  "source.folder": "My photo folders",
+  "settings.folders": "Photo folders",
+  "settings.folders_hint": "Add a folder of your own photos to use them as your wallpaper",
+  "settings.folders_count": "{0} photos found. Only read, never changed.",
+  "settings.folders_add": "Add folder",
+  "status.folder_added": "Folder added. {0} photos found in your folders.",
+  "status.folder_removed": "Folder removed from Wally. Your photos are untouched.",
+  "status.folder_failed": "Couldn't show a photo from your folders: {0}",
+  "update.folder_empty": "No photos found in your photo folders."
 }

@@ -222,5 +222,14 @@
   "status.unhidden": "\"{0}\" ist wieder in deiner Bibliothek.",
   "status.hide_failed": "Änderung konnte nicht gespeichert werden: {0}",
   "update.updated_paused": "Bibliothek aktualisiert. Hintergrundwechsel sind pausiert.",
-  "update.only_hidden": "Heute keine neuen Fotos: Du hast alle ausgeblendet."
+  "update.only_hidden": "Heute keine neuen Fotos: Du hast alle ausgeblendet.",
+  "source.folder": "Meine Fotoordner",
+  "settings.folders": "Fotoordner",
+  "settings.folders_hint": "Füge einen Ordner mit deinen Fotos hinzu, um sie als Hintergrund zu nutzen",
+  "settings.folders_count": "{0} Fotos gefunden. Nur gelesen, nie geändert.",
+  "settings.folders_add": "Ordner hinzufügen",
+  "status.folder_added": "Ordner hinzugefügt. {0} Fotos in deinen Ordnern gefunden.",
+  "status.folder_removed": "Ordner aus Wally entfernt. Deine Fotos bleiben unberührt.",
+  "status.folder_failed": "Kein Foto aus deinen Ordnern konnte angezeigt werden: {0}",
+  "update.folder_empty": "Keine Fotos in deinen Fotoordnern gefunden."
 }

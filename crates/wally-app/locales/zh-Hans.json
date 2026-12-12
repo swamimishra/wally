@@ -222,5 +222,14 @@
   "status.unhidden": "“{0}”已回到图库。",
   "status.hide_failed": "无法保存更改：{0}",
   "update.updated_paused": "图库已更新。壁纸更换已暂停。",
-  "update.only_hidden": "今天没有新照片：你已将它们全部隐藏。"
+  "update.only_hidden": "今天没有新照片：你已将它们全部隐藏。",
+  "source.folder": "我的照片文件夹",
+  "settings.folders": "照片文件夹",
+  "settings.folders_hint": "添加你的照片文件夹，把它们用作壁纸",
+  "settings.folders_count": "找到 {0} 张照片。只读取，从不更改。",
+  "settings.folders_add": "添加文件夹",
+  "status.folder_added": "已添加文件夹。在你的文件夹中找到 {0} 张照片。",
+  "status.folder_removed": "已从 Wally 移除文件夹。你的照片不受影响。",
+  "status.folder_failed": "无法显示你文件夹中的照片：{0}",
+  "update.folder_empty": "你的照片文件夹中没有找到照片。"
 }

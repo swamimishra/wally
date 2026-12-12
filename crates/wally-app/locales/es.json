@@ -222,5 +222,14 @@
   "status.unhidden": "\"{0}\" vuelve a estar en tu biblioteca.",
   "status.hide_failed": "No se pudo guardar el cambio: {0}",
   "update.updated_paused": "Biblioteca actualizada. Los cambios de fondo están en pausa.",
-  "update.only_hidden": "Hoy no hay fotos nuevas: las has ocultado todas."
+  "update.only_hidden": "Hoy no hay fotos nuevas: las has ocultado todas.",
+  "source.folder": "Mis carpetas de fotos",
+  "settings.folders": "Carpetas de fotos",
+  "settings.folders_hint": "Añade una carpeta con tus fotos para usarlas como fondo",
+  "settings.folders_count": "{0} fotos encontradas. Solo se leen, nunca se cambian.",
+  "settings.folders_add": "Añadir carpeta",
+  "status.folder_added": "Carpeta añadida. {0} fotos encontradas en tus carpetas.",
+  "status.folder_removed": "Carpeta quitada de Wally. Tus fotos no se tocan.",
+  "status.folder_failed": "No se pudo mostrar una foto de tus carpetas: {0}",
+  "update.folder_empty": "No hay fotos en tus carpetas de fotos."
 }

@@ -281,6 +281,7 @@ impl Localized for PhotoSourceId {
             Self::Local => "source.local",
             Self::WikimediaPotd => "source.wikimedia",
             Self::NasaApod => "source.nasa",
+            Self::Folder => "source.folder",
         })
         .to_owned()
     }

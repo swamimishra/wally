@@ -174,7 +174,19 @@ impl AppStorage {
     }
 
     /// Deletes a relative path if present without failing on missing files.
+    ///
+    /// Only paths inside the data folder are removed: an absolute path or one with `..` (for
+    /// example a photo in the user's own folder) is never touched.
     pub fn remove_if_exists(&self, relative: &str) {
+        let rel = Path::new(relative);
+        if rel.is_absolute()
+            || rel.has_root()
+            || rel
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return;
+        }
         let path = self.resolve(relative);
         if path.exists() {
             let _ = fs::remove_file(path);
@@ -298,5 +310,29 @@ mod tests {
             .expect("load missing manifest");
         assert!(backup.is_none());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn removing_never_reaches_outside_the_data_folder() {
+        let base = std::env::temp_dir().join(format!("wally-store-outside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("data");
+        fs::create_dir_all(&root).expect("create root");
+        let outside = base.join("my-photo.jpg");
+        fs::write(&outside, b"mine").expect("write photo");
+        let storage = AppStorage::from_root(root.clone());
+
+        storage.remove_if_exists(&outside.to_string_lossy());
+        storage.remove_if_exists("../my-photo.jpg");
+        assert!(
+            outside.exists(),
+            "a photo outside the data folder is never removed"
+        );
+
+        fs::create_dir_all(root.join("cache")).expect("cache dir");
+        fs::write(root.join("cache/a.jpg"), b"x").expect("write cache file");
+        storage.remove_if_exists("cache/a.jpg");
+        assert!(!root.join("cache/a.jpg").exists());
+        let _ = fs::remove_dir_all(base);
     }
 }

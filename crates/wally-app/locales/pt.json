@@ -222,5 +222,14 @@
   "status.unhidden": "\"{0}\" voltou para sua biblioteca.",
   "status.hide_failed": "Não foi possível salvar a mudança: {0}",
   "update.updated_paused": "Biblioteca atualizada. As mudanças de papel de parede estão pausadas.",
-  "update.only_hidden": "Nenhuma foto nova hoje: você ocultou todas."
+  "update.only_hidden": "Nenhuma foto nova hoje: você ocultou todas.",
+  "source.folder": "Minhas pastas de fotos",
+  "settings.folders": "Pastas de fotos",
+  "settings.folders_hint": "Adicione uma pasta com suas fotos para usá-las como papel de parede",
+  "settings.folders_count": "{0} fotos encontradas. Só lidas, nunca alteradas.",
+  "settings.folders_add": "Adicionar pasta",
+  "status.folder_added": "Pasta adicionada. {0} fotos encontradas nas suas pastas.",
+  "status.folder_removed": "Pasta removida do Wally. Suas fotos não foram tocadas.",
+  "status.folder_failed": "Não foi possível mostrar uma foto das suas pastas: {0}",
+  "update.folder_empty": "Nenhuma foto encontrada nas suas pastas de fotos."
 }

@@ -417,6 +417,40 @@ pub(crate) fn open_url(url: &str) -> Result<(), PlatformError> {
     spawn_detached("xdg-open", &[url])
 }
 
+pub(crate) fn pick_folder() -> Result<Option<PathBuf>, PlatformError> {
+    let output = if command_exists("zenity") {
+        std::process::Command::new("zenity")
+            .args([
+                "--file-selection",
+                "--directory",
+                "--title=Choose a folder of your photos",
+            ])
+            .output()
+    } else if command_exists("kdialog") {
+        std::process::Command::new("kdialog")
+            .args([
+                "--title",
+                "Choose a folder of your photos",
+                "--getexistingdirectory",
+                ".",
+            ])
+            .output()
+    } else {
+        return Err(PlatformError::Unsupported(
+            "install zenity or kdialog to choose a photo folder",
+        ));
+    }
+    .map_err(|err| PlatformError::Api(format!("folder picker failed: {err}")))?;
+
+    // Both tools exit with status 1 when the user cancels.
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let path = text.trim();
+    Ok((!path.is_empty()).then(|| PathBuf::from(path)))
+}
+
 pub(crate) fn pick_image_files() -> Result<Vec<PathBuf>, PlatformError> {
     let output = if command_exists("zenity") {
         std::process::Command::new("zenity")

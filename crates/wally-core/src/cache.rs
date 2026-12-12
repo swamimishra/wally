@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PhotoEntry, PhotoSourceId, PinState};
+use crate::{PhotoEntry, PinState};
 
 const MIN_RECHECK_SECS: u64 = 15 * 60;
 const SAME_DAY_FRESH_SECS: u64 = 6 * 60 * 60;
@@ -57,6 +57,10 @@ pub struct CacheManifest {
     /// can be unhidden, and so the same photo is never downloaded or shown again. Nothing that
     /// walks [`Self::items`] (rotation, Home, Library, pruning) sees them.
     pub hidden: Vec<CachedPhoto>,
+    /// Full path of the last photo set from the user's photo folders, so the next one follows it.
+    pub folder_last_path: Option<String>,
+    /// ISO date (`YYYY-MM-DD`) a folder photo was last set by the daily update.
+    pub folder_last_date: Option<String>,
 }
 
 /// Result of planning a cache retention prune.
@@ -107,7 +111,7 @@ impl CacheManifest {
             protected.insert(fav.as_str());
         }
         for item in &self.items {
-            if item.entry.source == PhotoSourceId::Local {
+            if item.entry.source.is_users_own() {
                 protected.insert(item.entry.id.as_str());
             }
         }
@@ -437,11 +441,11 @@ impl CacheManifest {
         let mut remote_seen = 0usize;
 
         for item in &self.items {
-            if item.entry.source != PhotoSourceId::Local {
+            if !item.entry.source.is_users_own() {
                 remote_seen += 1;
             }
             let id = item.entry.id.as_str();
-            if item.entry.source == PhotoSourceId::Local
+            if item.entry.source.is_users_own()
                 || remote_seen <= keep_limit
                 || protected.contains(id)
             {
@@ -956,5 +960,25 @@ mod tests {
         manifest.active_id = Some(String::from("c"));
         manifest.hide("b");
         assert_eq!(manifest.next_rotation_photo_id().as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn photos_from_the_users_folders_are_never_pruned_or_deleted() {
+        let mut manifest = CacheManifest::default();
+        let mut folder_photo = sample_cached("folder_1", "2026-11-01");
+        folder_photo.entry.source = PhotoSourceId::Folder;
+        folder_photo.full_path = String::from("/home/me/Pictures/beach.jpg");
+        manifest.upsert(folder_photo);
+        for (id, date) in [
+            ("c", "2026-12-03"),
+            ("b", "2026-12-02"),
+            ("a", "2026-12-01"),
+        ] {
+            manifest.upsert(sample_cached(id, date));
+        }
+        let plan = manifest.plan_prune(1);
+        assert_eq!(plan.evicted_ids, vec!["b", "a"]);
+        assert!(plan.files_to_delete.iter().all(|f| !f.contains("Pictures")));
+        assert!(manifest.plan_deduplicate().evicted_ids.is_empty());
     }
 }
