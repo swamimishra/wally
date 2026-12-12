@@ -5,9 +5,17 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use wally_core::FitMode;
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(all(unix, not(target_os = "macos")))]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(any(windows, unix)))]
 mod stub;
-#[cfg(target_os = "windows")]
+#[cfg(unix)]
+mod templates;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
 mod windows;
 
 /// Errors surfaced by OS wallpaper, lock screen, scheduler, or concurrency adapters.
@@ -86,11 +94,15 @@ pub trait WakeSignal: Send {
 /// # Errors
 /// Returns [`PlatformError`] if creating the OS event primitive fails.
 pub fn create_wake_listener(name: &str) -> Result<Box<dyn WakeSignal>, PlatformError> {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         windows::create_event_listener(name)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(unix)]
+    {
+        unix::create_socket_listener(name)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         stub::create_stub_wake_listener(name)
     }
@@ -101,11 +113,15 @@ pub fn create_wake_listener(name: &str) -> Result<Box<dyn WakeSignal>, PlatformE
 /// # Errors
 /// Returns [`PlatformError`] if signaling fails.
 pub fn signal_wake(name: &str) -> Result<bool, PlatformError> {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         windows::signal_named_event(name)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(unix)]
+    {
+        unix::signal_socket(name)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         stub::signal_stub_wake(name)
     }
@@ -116,11 +132,19 @@ pub fn signal_wake(name: &str) -> Result<bool, PlatformError> {
 /// # Errors
 /// Returns [`PlatformError`] if the backend cannot be initialized.
 pub fn default_wallpaper_backend() -> Result<Box<dyn WallpaperBackend>, PlatformError> {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         Ok(Box::new(windows::WindowsWallpaperBackend::new()))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Box::new(macos::MacWallpaperBackend))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Ok(Box::new(linux::LinuxWallpaperBackend))
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         Ok(Box::new(stub::StubWallpaperBackend))
     }
@@ -129,11 +153,19 @@ pub fn default_wallpaper_backend() -> Result<Box<dyn WallpaperBackend>, Platform
 /// Creates the active OS [`LockScreenSetter`].
 #[must_use]
 pub fn default_lock_screen_setter() -> Box<dyn LockScreenSetter> {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         Box::new(windows::WindowsLockScreenSetter)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(macos::MacLockScreenSetter)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Box::new(linux::LinuxLockScreenSetter)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         Box::new(stub::StubLockScreenSetter)
     }
@@ -142,11 +174,19 @@ pub fn default_lock_screen_setter() -> Box<dyn LockScreenSetter> {
 /// Creates the active OS [`TaskScheduler`].
 #[must_use]
 pub fn default_task_scheduler() -> Box<dyn TaskScheduler> {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         Box::new(windows::WindowsTaskScheduler)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(macos::LaunchdTaskScheduler)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Box::new(linux::SystemdTaskScheduler)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         Box::new(stub::StubTaskScheduler)
     }
@@ -161,11 +201,15 @@ pub fn default_task_scheduler() -> Box<dyn TaskScheduler> {
 pub fn try_acquire_instance_lock(
     name: &str,
 ) -> Result<Option<Box<dyn SingleInstanceGuard>>, PlatformError> {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         windows::acquire_named_mutex(name)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(unix)]
+    {
+        unix::acquire_file_lock(name)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         stub::acquire_stub_lock(name)
     }
@@ -174,11 +218,19 @@ pub fn try_acquire_instance_lock(
 /// Returns `true` when the OS is configured to use dark mode for applications.
 #[must_use]
 pub fn system_uses_dark_theme() -> bool {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         windows::apps_use_dark_theme()
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::uses_dark_theme()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::uses_dark_theme()
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         stub::stub_uses_dark_theme()
     }
@@ -194,11 +246,19 @@ pub fn open_external_url(url: &str) -> Result<(), PlatformError> {
             "only http/https URLs can be opened externally",
         )));
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         windows::open_url(url)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::open_url(url)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::open_url(url)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         stub::open_stub_url(url)
     }
@@ -211,11 +271,19 @@ pub fn open_external_url(url: &str) -> Result<(), PlatformError> {
 /// # Errors
 /// Returns [`PlatformError`] if the file dialog fails to initialize.
 pub fn pick_image_files() -> Result<Vec<PathBuf>, PlatformError> {
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         windows::pick_image_files_dialog()
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::pick_image_files()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::pick_image_files()
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         stub::pick_stub_image_files()
     }

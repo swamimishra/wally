@@ -6,7 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 publish = false
-description = "Cross-platform OS traits and Windows COM wallpaper backend for Wally."
+description = "Cross-platform OS traits and Windows, macOS and Linux backends for Wally."
 
 [dependencies]
 thiserror.workspace = true

@@ -29,6 +29,10 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+# `ksni` (Linux tray icon over D-Bus) is public-domain-style Unlicense; allowed for that crate only.
+exceptions = [
+    { allow = ["Unlicense"], crate = "ksni" },
+]
 
 [bans]
 multiple-versions = "warn"

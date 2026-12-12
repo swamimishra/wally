@@ -1,4 +1,4 @@
-//! Non-Windows placeholder backends (macOS & Linux implementation roadmap).
+//! Placeholder backends for targets that are neither Windows nor Unix.
 
 use std::path::{Path, PathBuf};
 
@@ -15,7 +15,7 @@ pub struct StubWallpaperBackend;
 impl WallpaperBackend for StubWallpaperBackend {
     fn set_wallpaper(&self, _image_path: &Path, _fit_mode: FitMode) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported(
-            "wallpaper setting is currently implemented for Windows only (macOS/Linux planned for v0.5)",
+            "wallpaper setting is only available on Windows, macOS and Linux",
         ))
     }
 
@@ -30,7 +30,7 @@ pub struct StubLockScreenSetter;
 impl LockScreenSetter for StubLockScreenSetter {
     fn set_lock_screen(&self, _image_path: &Path) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported(
-            "lock screen updates are currently implemented for Windows only",
+            "lock screen updates are only available on Windows, macOS and Linux",
         ))
     }
 }
@@ -46,7 +46,7 @@ impl TaskScheduler for StubTaskScheduler {
         _rotation_hours: u32,
     ) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported(
-            "background schedule registration is currently implemented for Windows only",
+            "background schedule registration is only available on Windows, macOS and Linux",
         ))
     }
 

@@ -13,7 +13,7 @@ license = "MIT"
 authors = ["Swami Mishra <swami.mishra@outlook.com>"]
 repository = "https://github.com/swamimishra/wally"
 homepage = "https://github.com/swamimishra/wally"
-rust-version = "1.85"
+rust-version = "1.89"
 
 [workspace.dependencies]
 clap = { version = "4.6", features = ["derive"] }

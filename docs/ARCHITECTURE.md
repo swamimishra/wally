@@ -10,8 +10,12 @@ wally-app (binary: wally)
  ├── `iced` UI (Model-View-Update, offline-first)
  └── calls ─▶ wally-core (pure Rust domain)
           └─▶ wally-platform (OS traits)
-                ├── #[cfg(target_os = "windows")]  IDesktopWallpaper + Win32 Mutex
-                └── #[cfg(not(target_os = "windows"))]  Unix stubs (macOS / Linux roadmap)
+                ├── #[cfg(windows)]              IDesktopWallpaper + Win32 Mutex + Task Scheduler
+                ├── #[cfg(unix)]                 unix.rs (lock file, wake socket, process helpers)
+                │                                templates.rs (launchd/systemd files, pure + tested)
+                ├── #[cfg(target_os = "macos")]  macos.rs (System Events, launchd)
+                ├── #[cfg(all(unix, not(macos)))] linux.rs (desktop tools, systemd user timer)
+                └── #[cfg(not(any(windows, unix)))] stub.rs ("unsupported")
 ```
 
 ### 1. `wally-core`

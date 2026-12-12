@@ -7,9 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **macOS and Linux support:** Real `wally-platform` backends replace the old stubs. macOS sets every desktop through System Events and schedules `wally --update` with a per-user launchd agent. Linux sets the wallpaper through the running desktop (GNOME/Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway, or `feh`), schedules updates with a systemd user timer, and syncs the lock screen on GNOME. Single-instance locks and the "bring window to front" signal use a lock file and a Unix socket.
+- **CI on macOS and Linux:** Every push builds, lints, tests and smoke-tests the full app on `ubuntu-latest` and `macos-latest`.
+
+### Changed
+- **Minimum Rust version is now 1.89** (needed for `File::try_lock`).
+- Settings labels name the right background service and lock-screen support on each OS.
+
 ### Planned
 - **v0.4:** Wikimedia Commons Picture of the Day (`PhotoSource` with TASL attribution & aspect filter).
-- **v0.5:** macOS (`NSWorkspace`) and Linux (Wayland/X11) `WallpaperBackend` and scheduler adapters.
 
 ## [0.3.2] - 2026-12-08
 
