@@ -15,6 +15,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.0** and
 | Favourites that are never deleted | ✅ |
 | Add your own pictures | ✅ |
 | Switch to another saved photo every 1, 3, 6 or 12 hours, even offline | ✅ |
+| Rotate through only your favourites, in order or shuffled | ✅ |
 | The same photo on your lock screen | ✅ Windows · 🟡 GNOME on Linux only |
 | No memory used while you work, or a small icon near the clock if you prefer | ✅ |
 | Light and dark look that follows your system | ✅ |
@@ -43,6 +44,7 @@ flowchart LR
     APPLY --> A1[All monitors, 6 fit modes ✅]
     APPLY --> A2[Lock screen sync ✅]
     APPLY --> A3[Auto-rotate 1h to 12h ✅]
+    APPLY --> A5[Shuffle favorites ✅]
     APPLY --> A4[macOS and Linux 🟡]
 
     W --> BG[Background and system]
@@ -94,6 +96,7 @@ flowchart LR
 | Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center, Span (`FitMode`; macOS sets the picture without a fit mode). |
 | Lock screen sync | ✅ | Optional, Windows WinRT `LockScreen` API (64-bit builds). |
 | Auto-rotate through cached photos | ✅ | Daily, or every 1, 3, 6 or 12 hours via Task Scheduler repetition; works offline. |
+| Shuffle favorites | ✅ | With auto-rotate on, **Rotate favorites only** limits it to your favorites and **Shuffle** picks the next photo at random (never the current one). Needs at least two favorites. |
 | macOS and Linux backends | 🟡 | New and built in CI, not yet tried on many real desktops. macOS: every desktop via System Events, launchd for background updates, no fit modes or lock screen. Linux: GNOME, Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway or `feh`; systemd user timer; lock screen on GNOME only. See [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md). |
 
 ## Background and system
@@ -110,7 +113,7 @@ flowchart LR
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
 | Offline-first startup | ✅ | Paints from `metadata.json` and pre-sized thumbnails; never waits on the network. |
-| Favorites | ✅ | Favorited photos are protected from pruning. |
+| Favorites | ✅ | Favorited photos are protected from pruning and can be the only photos auto-rotate uses. |
 | My collections | ✅ | Import your own JPG/PNG files with the file picker, and remove them. |
 | Photos to keep | ✅ | 15, 30, 60, 90 or 200 online photos (default 90); oldest go first, and active, pinned and favorite photos are kept. |
 | Written-out dates | ✅ | "Saturday, 12 December 2026" everywhere in the app (`wally_core::long_date`). |

@@ -15,8 +15,8 @@ use ureq::{
 };
 use wally_core::{
     BingMarket, BingParser, BingRequest, CacheManifest, CachedPhoto, CoreError, PhotoEntry,
-    PhotoLicense, PhotoSourceId, PinState, Settings, apod, iso_date_from_unix_secs, long_date,
-    wikimedia,
+    PhotoLicense, PhotoSourceId, PinState, RotationChoice, Settings, apod, iso_date_from_unix_secs,
+    long_date, wikimedia,
 };
 use wally_platform::{
     PlatformError, default_lock_screen_setter, default_task_scheduler, default_wallpaper_backend,
@@ -569,7 +569,11 @@ pub fn rotate_next_wallpaper(
     manifest: &mut CacheManifest,
     settings: &Settings,
 ) -> Result<Option<String>, UpdateError> {
-    let Some(next_id) = manifest.next_rotation_photo_id() else {
+    let choice = RotationChoice {
+        favorites_only: settings.rotate_favorites_only,
+        shuffle_seed: settings.shuffle_rotation.then(shuffle_seed),
+    };
+    let Some(next_id) = manifest.next_rotation_photo_id_with(choice) else {
         return Ok(None);
     };
     let msg = apply_cached_photo(storage, manifest, settings, &next_id)?;
@@ -771,6 +775,19 @@ fn apply_lock_screen_if_enabled(settings: &Settings, full_abs: &Path) -> String 
         Ok(()) => String::from(" Lock screen updated."),
         Err(err) => format!(" (Lock screen skipped: {err})"),
     }
+}
+
+/// A fresh random number for shuffled rotation (clock nanoseconds through splitmix64, which is
+/// plenty for picking a wallpaper and needs no extra crate).
+fn shuffle_seed() -> u64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    #[allow(clippy::cast_possible_truncation)]
+    let mut z = (nanos as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 fn current_unix_secs() -> u64 {
