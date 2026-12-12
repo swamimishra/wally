@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-12
+
+About this photo: the story behind each wallpaper.
+
 ### Added
 - **About this photo:** the Home screen shows a short description of the photo under its title, with a **Learn more** link to the photo's own page on Bing, Wikimedia Commons or NASA. The Library shows the same link for the photo you pick, and the tray menu has **About Today's Photo**. Photos saved before this pick up their description on the next update.
 

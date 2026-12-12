@@ -29,7 +29,7 @@ The winget, Homebrew and Flatpak files are templates with `__VERSION__` and `__S
 To fill them in by hand:
 
 ```bash
-packaging/render-manifests.sh 0.5.1 path/to/release-downloads out/
+packaging/render-manifests.sh 0.5.2 path/to/release-downloads out/
 ```
 
 ## What submitting would involve
