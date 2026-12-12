@@ -98,7 +98,7 @@ cargo run -p wally-app -- --uninstall-task     # Remove scheduled task
 
 ## Built in Public & Credits
 
-**Made with ❤️ in India** — Wally is an open-source project built transparently in public by [Swami Mishra](https://github.com/swamimishra) with architecture, engineering, and code collaboration from **Gemini / Antigravity**.
+**Made with ❤️ in India** — Wally is an open-source project built transparently in public by [Swami Mishra](https://github.com/swamimishra) with architecture, engineering, and code collaboration from **Claude (Anthropic)** and **Gemini / Antigravity**.
 
 Issues, feature ideas, and pull requests are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for workspace boundaries, then run the full `cargo fmt`, `clippy`, and `test` checks before opening a PR.
 

@@ -58,15 +58,20 @@ impl AppStorage {
 
     /// Loads `settings.json`, returning defaults when the file does not exist yet.
     ///
+    /// A damaged file is moved aside (see [`Self::load_settings_checked`]) and defaults are used.
+    ///
     /// # Errors
-    /// Returns [`StorageError`] if an existing file cannot be read or parsed.
+    /// Returns [`StorageError`] if an existing file cannot be read.
     pub fn load_settings(&self) -> Result<Settings, StorageError> {
-        let path = self.resolve("settings.json");
-        if !path.exists() {
-            return Ok(Settings::default());
-        }
-        let text = fs::read_to_string(path)?;
-        Ok(serde_json::from_str(&text)?)
+        self.load_settings_checked().map(|(settings, _)| settings)
+    }
+
+    /// Loads `settings.json` and also returns the backup path when a damaged file was recovered.
+    ///
+    /// # Errors
+    /// Returns [`StorageError`] if an existing file cannot be read or moved aside.
+    pub fn load_settings_checked(&self) -> Result<(Settings, Option<PathBuf>), StorageError> {
+        self.load_json_or_recover("settings.json")
     }
 
     /// Atomically writes `settings.json`.
@@ -81,15 +86,51 @@ impl AppStorage {
 
     /// Loads `metadata.json`, returning an empty manifest when absent.
     ///
+    /// A damaged file is moved aside and an empty manifest is used; the next update rebuilds
+    /// the library from photos still on disk.
+    ///
     /// # Errors
-    /// Returns [`StorageError`] if an existing file cannot be read or parsed.
+    /// Returns [`StorageError`] if an existing file cannot be read.
     pub fn load_manifest(&self) -> Result<CacheManifest, StorageError> {
-        let path = self.resolve("metadata.json");
+        self.load_manifest_checked().map(|(manifest, _)| manifest)
+    }
+
+    /// Loads `metadata.json` and also returns the backup path when a damaged file was recovered.
+    ///
+    /// # Errors
+    /// Returns [`StorageError`] if an existing file cannot be read or moved aside.
+    pub fn load_manifest_checked(&self) -> Result<(CacheManifest, Option<PathBuf>), StorageError> {
+        self.load_json_or_recover("metadata.json")
+    }
+
+    /// Reads a JSON file under app data. When it exists but cannot be parsed (for example
+    /// after a crash or disk error), it is renamed to `<name>.corrupt-<unix-secs>` so nothing
+    /// is lost, and `T::default()` is returned together with the backup path.
+    fn load_json_or_recover<T>(&self, name: &str) -> Result<(T, Option<PathBuf>), StorageError>
+    where
+        T: serde::de::DeserializeOwned + Default,
+    {
+        let path = self.resolve(name);
         if !path.exists() {
-            return Ok(CacheManifest::default());
+            return Ok((T::default(), None));
         }
-        let text = fs::read_to_string(path)?;
-        Ok(serde_json::from_str(&text)?)
+        let bytes = fs::read(&path)?;
+        let parsed = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|text| serde_json::from_str::<T>(text).ok());
+        if let Some(value) = parsed {
+            return Ok((value, None));
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let backup = path.with_file_name(format!("{name}.corrupt-{stamp}"));
+        fs::rename(&path, &backup)?;
+        eprintln!(
+            "wally: {name} was damaged and has been reset; the old file was kept at {}",
+            backup.display()
+        );
+        Ok((T::default(), Some(backup)))
     }
 
     /// Atomically writes `metadata.json`.
@@ -167,5 +208,62 @@ mod tests {
         assert_eq!(reloaded, manifest);
 
         let _ = fs::remove_dir_all(temp_root);
+    }
+
+    fn temp_storage(tag: &str) -> (AppStorage, PathBuf) {
+        let root = std::env::temp_dir().join(format!("wally-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("create temp root");
+        (AppStorage::from_root(root.clone()), root)
+    }
+
+    #[test]
+    fn damaged_settings_are_backed_up_and_reset_to_defaults() {
+        let (storage, root) = temp_storage("bad-settings");
+        fs::write(root.join("settings.json"), b"{ not json").expect("write damaged file");
+
+        let (settings, backup) = storage.load_settings_checked().expect("recovers");
+        assert_eq!(settings, Settings::default());
+        let backup = backup.expect("backup path reported");
+        assert_eq!(fs::read(&backup).expect("backup kept"), b"{ not json");
+        assert!(!root.join("settings.json").exists());
+
+        // A second load is clean: nothing left to recover.
+        let (_, second) = storage.load_settings_checked().expect("loads defaults");
+        assert!(second.is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn damaged_manifest_is_backed_up_and_reset_to_empty() {
+        let (storage, root) = temp_storage("bad-manifest");
+        fs::write(root.join("metadata.json"), [0xff, 0xfe, 0x00]).expect("write damaged file");
+
+        let manifest = storage.load_manifest().expect("plain load also recovers");
+        assert!(manifest.items.is_empty());
+        let backups = fs::read_dir(&root)
+            .expect("list root")
+            .filter_map(Result::ok)
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("metadata.json.corrupt-")
+            })
+            .count();
+        assert_eq!(backups, 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn valid_files_load_without_creating_backups() {
+        let (storage, root) = temp_storage("good-files");
+        storage.save_settings(&Settings::default()).expect("save");
+        let (_, backup) = storage.load_settings_checked().expect("load");
+        assert!(backup.is_none());
+        let (_, backup) = storage
+            .load_manifest_checked()
+            .expect("load missing manifest");
+        assert!(backup.is_none());
+        let _ = fs::remove_dir_all(root);
     }
 }
