@@ -182,11 +182,11 @@ jobs:
           W=./target/release/wally
           M="$HOME/.local/share/wally/metadata.json"
           summary() {
-            jq -r '"\(.items | length) photos, \([.items[].entry.markets[]] | unique | length) Bing markets, \([.items[].entry.date] | unique | length) days, \([.items[].entry.source] | unique | join(", "))"' "$M"
+            jq -r '"\(.items | length) photos, \([.items[].entry.markets // [] | .[]] | unique | length) Bing markets, \([.items[].entry.date] | unique | length) days, \([.items[].entry.source] | unique | join(", "))"' "$M"
           }
           $W --update --force
           echo "After a full update: $(summary)"
-          markets=$(jq '[.items[].entry.markets[]] | unique | length' "$M")
+          markets=$(jq '[.items[].entry.markets // [] | .[]] | unique | length' "$M")
           days=$(jq '[.items[] | select(.entry.source == "bing") | .entry.date] | unique | length' "$M")
           [ "$markets" -ge 10 ] || { echo "::error::only $markets Bing markets in the library"; exit 1; }
           [ "$days" -ge 8 ] || { echo "::error::only $days days of Bing photos in the library"; exit 1; }
