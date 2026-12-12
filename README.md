@@ -140,7 +140,7 @@ cargo test --workspace
 cargo build --release -p wally-app
 
 # Build Windows Setup installer (requires Inno Setup 6)
-iscc /DAppVersion=0.5.1 installer/wally.iss
+iscc /DAppVersion=0.5.2 installer/wally.iss
 
 # CLI modes
 cargo run -p wally-app                         # Open desktop UI
