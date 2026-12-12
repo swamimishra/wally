@@ -244,7 +244,7 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
         }
         PhotoSourceId::WikimediaPotd => {
             return Err(UpdateError::Core(CoreError::Transport(String::from(
-                "Wikimedia Commons POTD source is scheduled for v0.4",
+                "Wikimedia Commons POTD source is scheduled for v0.5",
             ))));
         }
     };

@@ -1,12 +1,12 @@
 # Wally Feature Map
 
-What Wally does today, grouped by area. Status comes from the code and open issues as of **v0.3.2**.
+What Wally does today, grouped by area. Status comes from the code and open issues as of **v0.4.0**.
 
 **Legend:** ✅ Working · 🟡 Partial · 🗓️ Planned
 
 ```mermaid
 flowchart LR
-    W((Wally v0.3.2))
+    W((Wally v0.4.0))
 
     W --> SRC[Photo sources]
     SRC --> S1[Bing global 15-day sync ✅]
@@ -54,7 +54,7 @@ flowchart LR
 | Duplicate removal across markets | ✅ | The same `OHR.<slug>` image is stored once (`Settings::deduplicate_photos`). |
 | UHD or 1080p selection | ✅ | Picks `_UHD.jpg` when the largest monitor is above 1920x1080. |
 | Region / market setting | 🟡 | Stored in `settings.json` and kept for CLI compatibility, but the global sync fetches all hubs regardless. |
-| Wikimedia Commons Picture of the Day | 🗓️ | Planned for v0.4 ([#7](https://github.com/swamimishra/wally/issues/7)). The source exists in settings but returns "scheduled for v0.4". |
+| Wikimedia Commons Picture of the Day | 🗓️ | Planned for v0.5 ([#7](https://github.com/swamimishra/wally/issues/7)). The source exists in settings but returns "scheduled for v0.5". |
 
 ## Wallpaper
 
