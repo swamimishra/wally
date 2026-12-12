@@ -16,8 +16,8 @@ use iced::{
     window,
 };
 use wally_core::{
-    BingMarket, CacheManifest, CachedPhoto, FitMode, PhotoSourceId, RotationInterval, Settings,
-    ThemePreference,
+    ABOUT_SUMMARY_CHARS, BingMarket, CacheManifest, CachedPhoto, FitMode, PhotoSourceId,
+    RotationInterval, Settings, ThemePreference,
 };
 
 use crate::{
@@ -561,6 +561,21 @@ impl WallyApp {
                         self.apply_index(next_idx);
                     }
                 }
+                TrayAction::AboutPhoto => {
+                    // Open the story of the photo on the desktop; without a web page,
+                    // show it in the app instead.
+                    let url = self
+                        .manifest
+                        .active_id
+                        .as_deref()
+                        .and_then(|id| self.manifest.items.iter().find(|i| i.entry.id == id))
+                        .and_then(|item| item.entry.learn_more_url())
+                        .map(str::to_owned);
+                    match url {
+                        Some(url) => return self.update(Message::OpenUrl(url)),
+                        None => return self.restore_and_focus_window(),
+                    }
+                }
                 TrayAction::Quit => {
                     self.tray.shutdown();
                     return iced::exit();
@@ -1061,37 +1076,32 @@ impl WallyApp {
         ]
         .align_y(Alignment::Center);
 
-        let hero: Element<'_, Message> = if let Some(item) =
-            self.manifest.items.get(self.selected_idx)
-        {
-            let is_active = self.manifest.active_id.as_deref() == Some(item.entry.id.as_str());
-            let is_fav = self.manifest.is_favorite(&item.entry.id);
-            let item_id = item.entry.id.clone();
+        let hero: Element<'_, Message> =
+            if let Some(item) = self.manifest.items.get(self.selected_idx) {
+                let is_active = self.manifest.active_id.as_deref() == Some(item.entry.id.as_str());
+                let is_fav = self.manifest.is_favorite(&item.entry.id);
+                let item_id = item.entry.id.clone();
 
-            let img_view: Element<'_, Message> =
-                if let Some(handle) = self.cached_preview_handle(item) {
-                    iced_image(handle)
-                        .width(Length::Fill)
-                        .height(Length::Fixed(196.0))
-                        .content_fit(ContentFit::Cover)
-                        .border_radius(8.0)
-                        .into()
-                } else {
-                    container(text(tr("home.preview_unavailable")).size(12).color(p.muted))
-                        .width(Length::Fill)
-                        .height(Length::Fixed(196.0))
-                        .align_x(Alignment::Center)
-                        .align_y(Alignment::Center)
-                        .into()
-                };
+                let img_view: Element<'_, Message> =
+                    if let Some(handle) = self.cached_preview_handle(item) {
+                        iced_image(handle)
+                            .width(Length::Fill)
+                            .height(Length::Fixed(196.0))
+                            .content_fit(ContentFit::Cover)
+                            .border_radius(8.0)
+                            .into()
+                    } else {
+                        container(text(tr("home.preview_unavailable")).size(12).color(p.muted))
+                            .width(Length::Fill)
+                            .height(Length::Fixed(196.0))
+                            .align_x(Alignment::Center)
+                            .align_y(Alignment::Center)
+                            .into()
+                    };
 
-            let status_tag = if is_active { tr("home.active") } else { "" };
+                let status_tag = if is_active { tr("home.active") } else { "" };
 
-            card_box(
-                p,
-                12.0,
-                10,
-                column![
+                let mut details = column![
                     img_view,
                     text(&item.entry.title).size(16).color(p.text),
                     text(format!(
@@ -1103,64 +1113,77 @@ impl WallyApp {
                     ))
                     .size(11)
                     .color(p.muted),
-                    row![
-                        button(
+                ]
+                .spacing(8);
+                if let Some(story) = about_line(p, &item.entry) {
+                    details = details.push(story);
+                }
+
+                card_box(
+                    p,
+                    12.0,
+                    10,
+                    details
+                        .push(
                             row![
-                                icons::view(
-                                    if is_fav {
-                                        Symbol::HeartFilled
-                                    } else {
-                                        Symbol::HeartOutline
-                                    },
-                                    14.0,
-                                    if is_fav { p.heart } else { p.text },
-                                ),
-                                text(if is_fav {
-                                    tr("home.favorited")
-                                } else {
-                                    tr("home.favorite")
-                                })
-                                .size(12),
+                                button(
+                                    row![
+                                        icons::view(
+                                            if is_fav {
+                                                Symbol::HeartFilled
+                                            } else {
+                                                Symbol::HeartOutline
+                                            },
+                                            14.0,
+                                            if is_fav { p.heart } else { p.text },
+                                        ),
+                                        text(if is_fav {
+                                            tr("home.favorited")
+                                        } else {
+                                            tr("home.favorite")
+                                        })
+                                        .size(12),
+                                    ]
+                                    .spacing(6)
+                                    .align_y(Alignment::Center),
+                                )
+                                .padding([6, 12])
+                                .style(pill_button_style(p, false))
+                                .on_press(Message::ToggleFavorite(item_id)),
+                                container(row![].width(Length::Fill)).width(Length::Fill),
+                                button(text("←").size(12))
+                                    .padding([6, 11])
+                                    .style(pill_button_style(p, false))
+                                    .on_press_maybe(
+                                        (self.selected_idx + 1 < self.manifest.items.len())
+                                            .then_some(Message::PrevDay),
+                                    ),
+                                button(text("→").size(12))
+                                    .padding([6, 11])
+                                    .style(pill_button_style(p, false))
+                                    .on_press_maybe(
+                                        (self.selected_idx > 0).then_some(Message::NextDay)
+                                    ),
                             ]
                             .spacing(6)
                             .align_y(Alignment::Center),
                         )
-                        .padding([6, 12])
-                        .style(pill_button_style(p, false))
-                        .on_press(Message::ToggleFavorite(item_id)),
-                        container(row![].width(Length::Fill)).width(Length::Fill),
-                        button(text("←").size(12))
-                            .padding([6, 11])
-                            .style(pill_button_style(p, false))
-                            .on_press_maybe(
-                                (self.selected_idx + 1 < self.manifest.items.len())
-                                    .then_some(Message::PrevDay),
-                            ),
-                        button(text("→").size(12))
-                            .padding([6, 11])
-                            .style(pill_button_style(p, false))
-                            .on_press_maybe((self.selected_idx > 0).then_some(Message::NextDay)),
+                        .into(),
+                )
+            } else {
+                card_box(
+                    p,
+                    12.0,
+                    18,
+                    column![
+                        text(tr("home.empty_title")).size(16).color(p.text),
+                        text(tr("home.empty_body")).size(12).color(p.muted),
                     ]
                     .spacing(6)
-                    .align_y(Alignment::Center),
-                ]
-                .spacing(8)
-                .into(),
-            )
-        } else {
-            card_box(
-                p,
-                12.0,
-                18,
-                column![
-                    text(tr("home.empty_title")).size(16).color(p.text),
-                    text(tr("home.empty_body")).size(12).color(p.muted),
-                ]
-                .spacing(6)
-                .align_x(Alignment::Center)
-                .into(),
-            )
-        };
+                    .align_x(Alignment::Center)
+                    .into(),
+                )
+            };
 
         let recent_header = row![
             text(tr("home.highlights")).size(12).color(p.muted),
@@ -1298,19 +1321,23 @@ impl WallyApp {
             let sel_id = selected.entry.id.clone();
             let is_fav = self.manifest.is_favorite(&sel_id);
             let is_local = selected.entry.source == PhotoSourceId::Local;
+            let mut selected_info = column![
+                text(&selected.entry.title).size(13).color(p.text),
+                text(format!(
+                    "{} · {}",
+                    long_date(&selected.entry.date),
+                    selected.entry.credit
+                ))
+                .size(11)
+                .color(p.muted),
+            ]
+            .spacing(2)
+            .width(Length::Fill);
+            if let Some(url) = selected.entry.learn_more_url() {
+                selected_info = selected_info.push(learn_more_button(p, url));
+            }
             let mut action_row = row![
-                column![
-                    text(&selected.entry.title).size(13).color(p.text),
-                    text(format!(
-                        "{} · {}",
-                        long_date(&selected.entry.date),
-                        selected.entry.credit
-                    ))
-                    .size(11)
-                    .color(p.muted),
-                ]
-                .spacing(2)
-                .width(Length::Fill),
+                selected_info,
                 button(icons::view(
                     if is_fav {
                         Symbol::HeartFilled
@@ -1984,6 +2011,33 @@ fn pill_button_style(
     }
 }
 
+/// The "About this photo" lines on Home: the photo's story, cut to fit, and a
+/// "Learn more" link. `None` when the photo has neither.
+fn about_line<'a>(p: WallyPalette, entry: &wally_core::PhotoEntry) -> Option<Element<'a, Message>> {
+    let summary = entry.about_summary(ABOUT_SUMMARY_CHARS);
+    let url = entry.learn_more_url();
+    if summary.is_none() && url.is_none() {
+        return None;
+    }
+    let mut lines = column![].spacing(2);
+    if let Some(summary) = summary {
+        lines = lines.push(text(summary).size(12).color(p.text));
+    }
+    if let Some(url) = url {
+        lines = lines.push(learn_more_button(p, url));
+    }
+    Some(lines.into())
+}
+
+/// A small text link that opens `url` in the browser.
+fn learn_more_button<'a>(p: WallyPalette, url: &str) -> Element<'a, Message> {
+    button(text(tr("home.learn_more")).size(11).color(p.accent))
+        .padding(0)
+        .style(link_button_style(p))
+        .on_press(Message::OpenUrl(url.to_owned()))
+        .into()
+}
+
 fn link_button_style(p: WallyPalette) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme, _status| button::Style {
         background: None,
@@ -2139,6 +2193,7 @@ mod tests {
                     source_url: None,
                 },
                 markets: Vec::new(),
+                description: None,
             },
             full_path: format!("{id}.jpg"),
             preview_path: None,

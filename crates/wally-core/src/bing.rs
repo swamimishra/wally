@@ -109,10 +109,14 @@ impl BingParser {
                 let (parsed_title, credit) = split_copyright(&item.copyright);
                 let raw_title = item.title.trim();
                 let title = if raw_title.is_empty() || raw_title.eq_ignore_ascii_case("info") {
-                    parsed_title
+                    parsed_title.clone()
                 } else {
                     raw_title.to_owned()
                 };
+                // Bing's caption ("Snowy ridge in the Alps, Switzerland") says where the photo
+                // was taken; keep it as the story when it adds something to the title.
+                let description = crate::clean_description(&parsed_title)
+                    .filter(|caption| !caption.eq_ignore_ascii_case(&title));
                 let image_url = BingRequest::resolution_url(&item.urlbase, target_resolution);
                 let source_url = (!item.copyrightlink.trim().is_empty())
                     .then(|| item.copyrightlink.trim().to_owned());
@@ -130,6 +134,7 @@ impl BingParser {
                         source_url,
                     },
                     markets: vec![market.to_owned()],
+                    description,
                 }
             })
             .collect::<Vec<_>>();
@@ -234,10 +239,20 @@ mod tests {
             Some("https://www.bing.com/search?q=Alps")
         );
 
+        assert_eq!(
+            entries[0].description.as_deref(),
+            Some("Snowy ridge in the Alps"),
+            "the caption is kept when it adds to the title"
+        );
+
         assert_eq!(entries[1].date, "2026-12-06");
         assert_eq!(entries[1].title, "Golden dunes at dusk");
         assert_eq!(entries[1].credit, "Microsoft Bing");
         assert_eq!(entries[1].license.source_url, None);
+        assert_eq!(
+            entries[1].description, None,
+            "no story when the caption is already the title"
+        );
     }
 
     #[test]

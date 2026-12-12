@@ -22,6 +22,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.0** and
 | The app in English, Spanish, French, German, Portuguese, Hindi, Japanese or Simplified Chinese | ✅ (machine-made translations; corrections welcome) |
 | Full dates, like "Saturday, 12 December 2026" | ✅ |
 | Each photo's photographer and licence shown | ✅ |
+| The story behind each photo, with a Learn more link to its own page | ✅ |
 | Windows installer, no administrator password needed | ✅ |
 | macOS and Linux apps | 🟡 New; works in testing, not yet tried on many computers |
 | Install with one command (winget, Homebrew, Flatpak) | 🗓️ Files ready, not yet published |
@@ -67,6 +68,7 @@ flowchart LR
     UI --> U2[Light and dark theme sync ✅]
     UI --> U3[Feedback to GitHub Issues ✅]
     UI --> U4[8 languages ✅]
+    UI --> U5[About this photo ✅]
 
     W --> SHIP[Distribution]
     SHIP --> D1[Inno Setup installer ✅]
@@ -109,7 +111,7 @@ flowchart LR
 | :--- | :---: | :--- |
 | Headless `--update` that exits | ✅ | 0 MB idle by default; `--dry-run` and `--force` flags. |
 | Zero-UAC scheduled task | ✅ | Per-user logon + daily trigger, `--install-task` / `--uninstall-task`. |
-| Opt-in system tray | ✅ | Open, Update Today's Photo, Next Cached Photo, Quit (`wally-app/src/tray.rs`). |
+| Opt-in system tray | ✅ | Open, Update Today's Photo, Next Cached Photo, About Today's Photo, Quit (`wally-app/src/tray.rs`). |
 | Single instance, debounce and retry backoff | ✅ | Named mutexes; a second launch focuses the running window. |
 
 ## Library and cache
@@ -129,6 +131,7 @@ flowchart LR
 | Side-panel UI | ✅ | Pure Rust `iced` with the `tiny-skia` renderer: Home, Library (Themes, Favorites, My collections), Settings, Feedback, About. |
 | Light / dark theme | ✅ | Follows the system setting, with a manual override. |
 | Languages | ✅ | English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese, from JSON files in `crates/wally-app/locales/` (`wally-app/src/i18n.rs`). Settings → **Language** defaults to the computer's language (via `sys-locale`), falling back to English. Translations other than English are machine-made. The tray menu switches language on the next start; the command line stays in English. |
+| About this photo | ✅ | Home shows the photo's description (Bing caption, Wikimedia `ImageDescription`, NASA explanation) cut to about three lines, with a **Learn more** link to the photo's own page; the Library shows the link for the selected photo. Only `http`/`https` links open. Stored as `PhotoEntry::description`; older saved photos get it on the next update (`wally-core/src/model.rs`, `wally-app/src/ui.rs`). |
 | Feedback | ✅ | Copies sanitized diagnostics or opens a pre-filled GitHub Issue. No telemetry. |
 
 ## Distribution and engineering

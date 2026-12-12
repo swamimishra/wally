@@ -33,6 +33,7 @@
 - **Light and dark look.** The app follows your system's light or dark setting.
 - **In your language.** English, Spanish, French, German, Portuguese, Hindi, Japanese or Simplified Chinese. Wally picks your computer's language by default.
 - **Credits every photographer.** Each photo keeps its author and licence.
+- **The story behind each photo.** A short description sits under today's photo, with a Learn more link to the photo's own page. The tray menu has it too.
 - **Works on Windows, macOS and Linux.** Small, quick downloads.
 
 The full list, with what works today and what's coming, is in the **[feature map](FEATURES.md)**.

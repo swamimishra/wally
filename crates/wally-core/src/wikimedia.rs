@@ -22,7 +22,7 @@ pub fn potd_url(iso_date: &str, target_resolution: (u32, u32)) -> String {
         "{COMMONS_API}?action=query&format=json&formatversion=2&generator=images\
          &titles=Template:Potd/{iso_date}&gimlimit=10&prop=imageinfo\
          &iiprop=url%7Cmime%7Cextmetadata&iiurlwidth={width}\
-         &iiextmetadatafilter=ObjectName%7CArtist%7CCredit%7CLicenseShortName%7CLicenseUrl"
+         &iiextmetadatafilter=ObjectName%7CImageDescription%7CArtist%7CCredit%7CLicenseShortName%7CLicenseUrl"
     )
 }
 
@@ -62,6 +62,7 @@ struct ImageInfo {
 #[serde(rename_all = "PascalCase")]
 struct ExtMetadata {
     object_name: Option<MetaValue>,
+    image_description: Option<MetaValue>,
     artist: Option<MetaValue>,
     credit: Option<MetaValue>,
     license_short_name: Option<MetaValue>,
@@ -145,6 +146,9 @@ pub fn parse_potd(json_body: &str, iso_date: &str) -> Result<PhotoEntry, CoreErr
         info.thumburl.clone()
     };
 
+    let description = crate::clean_description(&meta(info.extmetadata.image_description.as_ref()))
+        .filter(|text| !text.eq_ignore_ascii_case(&title));
+
     Ok(PhotoEntry {
         id: format!("{iso_date}_{}", file_name.replace(' ', "_")),
         date: iso_date.to_owned(),
@@ -155,6 +159,7 @@ pub fn parse_potd(json_body: &str, iso_date: &str) -> Result<PhotoEntry, CoreErr
         image_url,
         license: PhotoLicense { label, source_url },
         markets: Vec::new(),
+        description,
     })
 }
 
@@ -199,6 +204,7 @@ mod tests {
           "mime": "image/jpeg",
           "extmetadata": {
             "ObjectName": {"value": "Lake Bled at dawn", "source": "local"},
+            "ImageDescription": {"value": "<div class=\"description en\">Lake Bled and its island church at <b>sunrise</b>, Slovenia</div>", "source": "commons-desc-page"},
             "Artist": {"value": "<a href=\"//commons.wikimedia.org/wiki/User:Jane\" title=\"User:Jane\">Jane&nbsp;Doe</a>", "source": "commons-desc-page"},
             "LicenseShortName": {"value": "CC BY-SA 4.0", "source": "commons-desc-page"},
             "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0", "source": "commons-desc-page"}
@@ -225,12 +231,29 @@ mod tests {
         assert_eq!(entry.credit, "Jane Doe · CC BY-SA 4.0");
         assert!(entry.image_url.contains("/3840px-"));
         assert_eq!(
+            entry.description.as_deref(),
+            Some("Lake Bled and its island church at sunrise, Slovenia")
+        );
+        assert_eq!(
             entry.license.source_url.as_deref(),
             Some("https://commons.wikimedia.org/wiki/File:Lake_Bled_at_dawn.jpg")
         );
         assert_eq!(
             entry.canonical_media_key(),
             "wikimedia:2026-12-12_Lake_Bled_at_dawn.jpg"
+        );
+    }
+
+    #[test]
+    fn asks_commons_for_the_description_and_drops_one_that_repeats_the_title() {
+        assert!(potd_url("2026-12-12", (1920, 1080)).contains("ImageDescription"));
+        let same = SAMPLE.replace(
+            "Lake Bled and its island church at <b>sunrise</b>, Slovenia",
+            "Lake Bled at dawn",
+        );
+        assert_eq!(
+            parse_potd(&same, "2026-12-12").expect("parse").description,
+            None
         );
     }
 

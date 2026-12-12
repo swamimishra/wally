@@ -19,6 +19,8 @@ pub enum TrayAction {
     UpdateNow,
     /// Apply the next cached wallpaper in the strip.
     NextWallpaper,
+    /// Open the web page about the photo on the desktop now.
+    AboutPhoto,
     /// Terminate the application cleanly.
     Quit,
 }
@@ -28,6 +30,7 @@ struct TrayMenuIds {
     open: MenuId,
     update: MenuId,
     next: MenuId,
+    about: MenuId,
     quit: MenuId,
 }
 
@@ -64,12 +67,14 @@ impl TrayController {
         let open_item = MenuItem::new(tr("tray.open"), true, None);
         let update_item = MenuItem::new(tr("tray.update"), true, None);
         let next_item = MenuItem::new(tr("tray.next"), true, None);
+        let about_item = MenuItem::new(tr("tray.about"), true, None);
         let quit_item = MenuItem::new(tr("tray.quit"), true, None);
 
         let ids = TrayMenuIds {
             open: open_item.id().clone(),
             update: update_item.id().clone(),
             next: next_item.id().clone(),
+            about: about_item.id().clone(),
             quit: quit_item.id().clone(),
         };
         if let Ok(mut guard) = ACTIVE_MENU_IDS.get_or_init(|| Mutex::new(None)).lock() {
@@ -81,6 +86,7 @@ impl TrayController {
             &open_item,
             &update_item,
             &next_item,
+            &about_item,
             &PredefinedMenuItem::separator(),
             &quit_item,
         ])
@@ -137,6 +143,8 @@ fn ensure_event_handlers_installed() {
                             Some(TrayAction::UpdateNow)
                         } else if event.id == ids.next {
                             Some(TrayAction::NextWallpaper)
+                        } else if event.id == ids.about {
+                            Some(TrayAction::AboutPhoto)
                         } else if event.id == ids.quit {
                             Some(TrayAction::Quit)
                         } else {

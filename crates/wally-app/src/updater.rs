@@ -277,6 +277,10 @@ fn merge_into(kept: &mut PhotoEntry, other: &PhotoEntry) {
             kept.markets.push(market.clone());
         }
     }
+    // Photos saved before Wally kept descriptions pick up their story on the next update.
+    if kept.description.is_none() && other.description.is_some() {
+        kept.description.clone_from(&other.description);
+    }
 }
 
 fn has_richer_title(current: &str, candidate: &str) -> bool {
@@ -642,6 +646,7 @@ pub fn import_local_photos(
                 source_url: None,
             },
             markets: Vec::new(),
+            description: None,
         };
         manifest.upsert(CachedPhoto {
             entry,
@@ -1017,6 +1022,7 @@ mod tests {
                 source_url: None,
             },
             markets: vec![market.to_owned()],
+            description: None,
         }
     }
 
@@ -1161,6 +1167,29 @@ mod tests {
                 .entry
                 .markets,
             vec!["en-US", "fr-FR"]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_saved_photo_picks_up_its_story_on_the_next_update() {
+        let (storage, root) = temp_storage("story");
+        let mut manifest = CacheManifest::default();
+        let good = jpeg_bytes();
+        let fetch = |_: &str| Ok(good.clone());
+        let first = vec![bing_entry("2026-12-08", "Alps", "en-US", "Alps")];
+        cache_new_entries(&storage, &mut manifest, &first, None, &fetch);
+        assert_eq!(manifest.items[0].entry.description, None);
+
+        let mut again = bing_entry("2026-12-08", "Alps", "en-US", "Alps");
+        again.description = Some(String::from("Snowy ridge in the Alps, Switzerland"));
+        cache_new_entries(&storage, &mut manifest, &[again], None, &fetch);
+        assert_eq!(
+            storage.load_manifest().expect("saved").items[0]
+                .entry
+                .description
+                .as_deref(),
+            Some("Snowy ridge in the Alps, Switzerland")
         );
         let _ = fs::remove_dir_all(root);
     }
