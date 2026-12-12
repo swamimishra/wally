@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Screenshots in the README:** a new Screenshots workflow takes real screenshots of the home, library, settings and about screens on Windows, macOS and Linux (`wally --screenshots <folder>`, a hidden flag) and commits them to `docs/screenshots/`.
 
 ### Changed
+- **Easier to read README and feature map:** a plain-language list of what Wally does, simple install steps for each system, and technical details moved lower down. AGENTS.md now maps every feature to its code for contributors and AI agents.
 - **Dates are written out:** the app shows "Saturday, 12 December 2026" instead of "2026-12-12".
 - **"Photos to keep" replaces "History retention (days)":** the setting always counted photos, not days. A 200-photo option is added; favorites and the current wallpaper are never removed.
 - Each update downloads at most as many photos as the library keeps, the likely wallpaper first, and stops downloading after 9 minutes so a scheduled run ends inside its 15-minute limit; the rest download on the next run.

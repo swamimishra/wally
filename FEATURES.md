@@ -1,12 +1,36 @@
 # Wally Feature Map
 
-What Wally does today, grouped by area. Status comes from the code and open issues as of **v0.4.0**.
+What Wally can do today, and what's still coming. Up to date with everything merged into `main` after **v0.4.0**.
 
-**Legend:** ✅ Working · 🟡 Partial · 🗓️ Planned
+**Legend:** ✅ Working · 🟡 Partly working · 🗓️ Planned · ❌ Not planned
+
+## In plain words
+
+| What you get | Status |
+| :--- | :---: |
+| A new wallpaper every day, on every screen | ✅ |
+| Photos from Bing in 15 countries, Wikimedia Commons and NASA | ✅ |
+| Choose where your wallpaper comes from, and which Bing country | ✅ |
+| A library of saved photos you can browse and pick from | ✅ |
+| Favourites that are never deleted | ✅ |
+| Add your own pictures | ✅ |
+| Switch to another saved photo every 1, 3, 6 or 12 hours, even offline | ✅ |
+| The same photo on your lock screen | ✅ Windows · 🟡 GNOME on Linux only |
+| No memory used while you work, or a small icon near the clock if you prefer | ✅ |
+| Light and dark look that follows your system | ✅ |
+| Full dates, like "Saturday, 12 December 2026" | ✅ |
+| Each photo's photographer and licence shown | ✅ |
+| Windows installer, no administrator password needed | ✅ |
+| macOS and Linux apps | 🟡 New; works in testing, not yet tried on many computers |
+| Send feedback or report a problem on GitHub, with no tracking | ✅ |
+
+## Technical details
+
+The map and tables below are for contributors. They say where each feature lives in the code.
 
 ```mermaid
 flowchart LR
-    W((Wally v0.4.0))
+    W((Wally))
 
     W --> SRC[Photo sources]
     SRC --> S1[Bing: all 15 markets, 15 days ✅]
@@ -16,7 +40,7 @@ flowchart LR
     SRC --> S5[NASA APOD ✅]
 
     W --> APPLY[Wallpaper]
-    APPLY --> A1[All monitors, 5 fit modes ✅]
+    APPLY --> A1[All monitors, 6 fit modes ✅]
     APPLY --> A2[Lock screen sync ✅]
     APPLY --> A3[Auto-rotate 1h to 12h ✅]
     APPLY --> A4[macOS and Linux 🟡]
@@ -31,7 +55,8 @@ flowchart LR
     LIB --> L1[Offline-first thumbnails ✅]
     LIB --> L2[Favorites ✅]
     LIB --> L3[My collections import ✅]
-    LIB --> L4[Rolling retention 15 to 90 days ✅]
+    LIB --> L4[Keep 15 to 200 photos ✅]
+    LIB --> L5[Written-out dates ✅]
 
     W --> UI[Desktop app]
     UI --> U1[Home, Library, Settings, About ✅]
@@ -42,9 +67,10 @@ flowchart LR
     SHIP --> D1[Inno Setup installer ✅]
     SHIP --> D2[Portable exe and SHA256 sums ✅]
     SHIP --> D3[CI size budget under 10 MB ✅]
+    SHIP --> D4[macOS and Linux downloads ✅]
 
-    classDef planned stroke-dasharray: 5 5;
-    class S4,A4 planned;
+    classDef partial stroke-dasharray: 5 5;
+    class A4 partial;
 ```
 
 ## Photo sources
@@ -65,7 +91,7 @@ flowchart LR
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
 | Set wallpaper on every monitor | ✅ | Windows `IDesktopWallpaper` (`wally-platform/src/windows.rs`). |
-| Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center. |
+| Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center, Span (`FitMode`; macOS sets the picture without a fit mode). |
 | Lock screen sync | ✅ | Optional, Windows WinRT `LockScreen` API (64-bit builds). |
 | Auto-rotate through cached photos | ✅ | Daily, or every 1, 3, 6 or 12 hours via Task Scheduler repetition; works offline. |
 | macOS and Linux backends | 🟡 | New and built in CI, not yet tried on many real desktops. macOS: every desktop via System Events, launchd for background updates, no fit modes or lock screen. Linux: GNOME, Ubuntu, Cinnamon, MATE, KDE Plasma, XFCE, sway or `feh`; systemd user timer; lock screen on GNOME only. See [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md). |
@@ -85,7 +111,7 @@ flowchart LR
 | :--- | :---: | :--- |
 | Offline-first startup | ✅ | Paints from `metadata.json` and pre-sized thumbnails; never waits on the network. |
 | Favorites | ✅ | Favorited photos are protected from pruning. |
-| My collections | ✅ | Import your own JPG/PNG files from Explorer, and remove them. |
+| My collections | ✅ | Import your own JPG/PNG files with the file picker, and remove them. |
 | Photos to keep | ✅ | 15, 30, 60, 90 or 200 online photos (default 90); oldest go first, and active, pinned and favorite photos are kept. |
 | Written-out dates | ✅ | "Saturday, 12 December 2026" everywhere in the app (`wally_core::long_date`). |
 
@@ -94,7 +120,7 @@ flowchart LR
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
 | Side-panel UI | ✅ | Pure Rust `iced` with the `tiny-skia` renderer: Home, Library (Themes, Favorites, My collections), Settings, Feedback, About. |
-| Light / dark theme | ✅ | Follows Windows live, with a manual override. |
+| Light / dark theme | ✅ | Follows the system setting, with a manual override. |
 | Feedback | ✅ | Copies sanitized diagnostics or opens a pre-filled GitHub Issue. No telemetry. |
 
 ## Distribution and engineering
@@ -103,4 +129,6 @@ flowchart LR
 | :--- | :---: | :--- |
 | Windows installer | ✅ | Per-user Inno Setup wizard with shortcuts and clean uninstall (`installer/wally.iss`). |
 | Portable build and checksums | ✅ | Releases ship `wally.exe`, a zip and `SHA256SUMS.txt`. |
+| macOS and Linux downloads | ✅ | Every `v*` tag builds a universal `.dmg` and zip, a `.deb` and a `.tar.gz` (`.github/workflows/release.yml`). |
+| Real screenshots | ✅ | Taken on all three systems by `.github/workflows/screenshots.yml`. |
 | CI quality gates | ✅ | fmt, clippy, tests, `cargo-deny`, Dependabot, and a 10 MB size budget for the exe and installer. |

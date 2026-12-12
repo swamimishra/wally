@@ -17,51 +17,68 @@
   <img src="https://img.shields.io/badge/Made%20with%20%E2%9D%A4%EF%B8%8F-in%20India-FF9933.svg" alt="Made with Love in India" />
 </p>
 
-> **A crisp new photo on your desktop every day, from an app you never notice.**
-> Zero ads, zero telemetry, zero browser nudges—and **0 MB idle RAM** by default (with an optional system tray toggle if you want it).
+> **A beautiful new photo on your desktop every day, from an app you never notice.**
+> Free and open source. No ads, no tracking, no sign-up.
+
+---
+
+## What Wally does
+
+- **A new wallpaper every day.** Wally picks a fresh photo each morning and sets it on every screen you have.
+- **Photos from around the world.** It collects Bing's photo of the day from 15 countries, Wikimedia Commons' picture of the day and NASA's astronomy picture of the day. You choose which one becomes your wallpaper.
+- **Your own library.** Every photo is saved on your computer, so you can browse them, set any one as your wallpaper, and keep your favourites forever. You can add your own pictures too.
+- **Changes through the day if you like.** Wally can switch to another saved photo every 1, 3, 6 or 12 hours, even when you're offline.
+- **Your lock screen too.** Optionally use the same photo on the lock screen (Windows, and GNOME on Linux).
+- **Stays out of your way.** Wally does its job and closes, so it uses no memory while you work. You can keep a small icon near the clock instead if you prefer.
+- **Light and dark look.** The app follows your system's light or dark setting.
+- **Credits every photographer.** Each photo keeps its author and licence.
+- **Works on Windows, macOS and Linux.** Small, quick downloads.
+
+The full list, with what works today and what's coming, is in the **[feature map](FEATURES.md)**.
 
 ---
 
 ## Screenshots
 
-Real screenshots, taken automatically by the [Screenshots workflow](.github/workflows/screenshots.yml) on GitHub's Windows, macOS and Linux machines with that day's photos.
+Real screenshots, taken automatically on Windows, macOS and Linux with that day's photos.
 
 | Windows | macOS | Linux |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/windows/home.png" alt="Wally home screen on Windows" width="260" /> | <img src="docs/screenshots/macos/home.png" alt="Wally home screen on macOS" width="260" /> | <img src="docs/screenshots/linux/home.png" alt="Wally home screen on Linux" width="260" /> |
 
-| Library | Settings: source and market | Dark theme |
+| Library | Settings | Dark look |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/windows/library.png" alt="Wally library" width="260" /> | <img src="docs/screenshots/windows/settings.png" alt="Wally settings with wallpaper source and Bing market pickers" width="260" /> | <img src="docs/screenshots/windows/home-dark.png" alt="Wally home screen in dark theme" width="260" /> |
 
 ---
 
-## Install on Windows
+## Download and install
 
-Download **`Wally-Setup-<version>-x86_64.exe`** from [GitHub Releases](https://github.com/swamimishra/wally/releases) for a clean, zero-UAC Windows installation wizard (Desktop & Start Menu shortcuts, optional daily background updates, optional system tray mode, and clean Apps & Features uninstall)—or download portable `wally.exe`.
+Go to **[Releases](https://github.com/swamimishra/wally/releases)** and download the file for your computer.
 
-## Install on macOS or Linux (new)
+**Windows**
+1. Download `Wally-Setup-<version>-x86_64.exe`.
+2. Open it and follow the steps. No administrator password is needed.
+3. Open Wally and click **Refresh** to get today's photos. You can uninstall it any time from Windows Settings → Apps.
 
-Every release on [GitHub Releases](https://github.com/swamimishra/wally/releases) includes:
+Prefer no installer? Download `wally.exe` and run it from anywhere.
 
-- **macOS (Apple Silicon and Intel):** `Wally-<version>-macos-universal.dmg` (drag Wally to Applications) or `Wally-macos-universal.zip`. The app isn't notarized yet, so the first time, right-click Wally and choose **Open**.
-- **Linux (x86_64):** `wally_<version>_amd64.deb` for Debian and Ubuntu (`sudo apt install ./wally_<version>_amd64.deb`), or `wally-linux-x86_64.tar.gz` with the `wally` binary, a `.desktop` file and an icon.
-- **`SHA256SUMS.txt`** to check any download.
+**macOS** (Apple Silicon and Intel)
+1. Download `Wally-<version>-macos-universal.dmg` and open it.
+2. Drag Wally into Applications.
+3. The first time, right-click Wally and choose **Open** (the app isn't notarized by Apple yet).
 
-Or build it from source with Rust 1.89 or newer:
+**Linux** (64-bit)
+- Debian or Ubuntu: download `wally_<version>_amd64.deb`, then run `sudo apt install ./wally_<version>_amd64.deb`.
+- Any other distribution: download `wally-linux-x86_64.tar.gz` and unpack it. It has the `wally` program, a menu entry and an icon.
 
-```bash
-git clone https://github.com/swamimishra/wally && cd wally
-cargo build --release -p wally-app
-./target/release/wally                  # open the app
-./target/release/wally --install-task   # turn on daily background updates
-```
-
-What works on each desktop, and what doesn't yet, is in [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md).
+Each release also has a `SHA256SUMS.txt` file if you want to check your download. What works on each Mac and Linux desktop is in [docs/MACOS_LINUX.md](docs/MACOS_LINUX.md).
 
 ---
 
-## Why Wally?
+## For developers
+
+### Why Wally?
 
 Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browser/Electron runtimes, push ads or promotional wallpapers, or nudge your default browser and search settings.
 
@@ -75,7 +92,7 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 
 ---
 
-## Performance & Size Budgets
+### Performance & Size Budgets
 
 | Metric | Target | Strategy |
 | :--- | :--- | :--- |
@@ -84,13 +101,13 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 | **Open-window RAM** | `< 60 MB` | Pre-generated thumbnails + `BoundedHandleCache` in `iced` |
 | **Window open time** | `< 300 ms` | Offline-first startup from local `metadata.json` |
 | **Background `--update`** | `< 200 ms` local overhead | Named mutex + debounce/exponential backoff + atomic writes |
-| **Disk cache** | Up to 90 days (stored locally) | Rolling retention (15–90 days, default 90) always protecting active, pinned & favorite photos |
+| **Disk cache** | Up to 200 photos (stored locally) | Keeps 15, 30, 60, 90 or 200 online photos (default 90); always protects active, pinned & favorite photos |
 
 *(Every push & PR verifies both `wally.exe` and `Wally-Setup.exe` stay `< 10 MB` in GitHub Actions.)*
 
 ---
 
-## Workspace & Engineering Architecture
+### Workspace & Engineering Architecture
 
 ```text
 assets/             # Transparent squircle app logo (.png & multi-size .ico)
@@ -107,9 +124,13 @@ crates/
 
 ---
 
-## Usage & Development
+### Build from source and run checks
 
 ```powershell
+# Build from source (Rust 1.89 or newer)
+git clone https://github.com/swamimishra/wally && cd wally
+cargo build --release -p wally-app
+
 # Quality checks (run before every commit)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
