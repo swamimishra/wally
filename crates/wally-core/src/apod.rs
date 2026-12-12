@@ -37,6 +37,8 @@ struct ApodRecord {
     media_type: String,
     #[serde(default)]
     copyright: Option<String>,
+    #[serde(default)]
+    explanation: String,
 }
 
 fn is_still_image(url: &str) -> bool {
@@ -90,6 +92,7 @@ pub fn parse_range(json_body: &str) -> Result<Vec<PhotoEntry>, CoreError> {
                     source_url: page,
                 },
                 markets: Vec::new(),
+                description: crate::clean_description(&rec.explanation),
             })
         })
         .collect();
@@ -173,6 +176,10 @@ pub fn parse_feed(xml: &str) -> Result<Vec<PhotoEntry>, CoreError> {
                 source_url: link.starts_with("https://").then_some(link),
             },
             markets: Vec::new(),
+            description: tag_text(item, "apod:explanation").and_then(|text| {
+                // The feed may lead with the page's bold "Explanation:" label.
+                crate::clean_description(text.trim_start_matches("Explanation:"))
+            }),
         });
     }
     if entries.is_empty() {
@@ -284,7 +291,7 @@ mod tests {
     const SAMPLE: &str = r#"[
       {"date":"2026-12-10","title":"Orion in Infrared","url":"https://apod.nasa.gov/apod/image/2612/orion_1024.jpg","hdurl":"https://apod.nasa.gov/apod/image/2612/orion.jpg","media_type":"image","service_version":"v1","explanation":"..."},
       {"date":"2026-12-11","title":"A Solar Prominence","url":"https://www.youtube.com/embed/abc","media_type":"video","explanation":"..."},
-      {"date":"2026-12-12","title":" Geminids over the Desert ","url":"https://apod.nasa.gov/apod/image/2612/gem_1024.jpg","hdurl":"http://apod.nasa.gov/apod/image/2612/gem.jpg","media_type":"image","copyright":"\nJane Sky\n","explanation":"..."}
+      {"date":"2026-12-12","title":" Geminids over the Desert ","url":"https://apod.nasa.gov/apod/image/2612/gem_1024.jpg","hdurl":"http://apod.nasa.gov/apod/image/2612/gem.jpg","media_type":"image","copyright":"\nJane Sky\n","explanation":"  Meteors streak over\n  the desert   sky. "}
     ]"#;
 
     #[test]
@@ -309,6 +316,10 @@ mod tests {
             entries[0].license.source_url.as_deref(),
             Some("https://apod.nasa.gov/apod/ap261212.html")
         );
+        assert_eq!(
+            entries[0].description.as_deref(),
+            Some("Meteors streak over the desert sky.")
+        );
         assert_eq!(entries[1].license.label, "Public domain (NASA)");
         assert_eq!(entries[1].canonical_media_key(), "apod:2026-12-10");
     }
@@ -322,6 +333,8 @@ mod tests {
   <apod:hdurl>https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/Phaethon.jpg</apod:hdurl>
   <apod:credit><![CDATA[<a href="mailto:x">Mikiya Sato</a> ( <a href="http://x">Nippon Meteor Society</a> )]]></apod:credit>
   <apod:copyright><![CDATA[<a href="mailto:x">Mikiya Sato</a>]]></apod:copyright>
+  <apod:explanation><![CDATA[<b>Explanation:</b> Based on its well-measured orbit,
+  these meteors come from asteroid Phaethon.]]></apod:explanation>
   <content:encoded><![CDATA[<html><head><title>ignored</title></head></html>]]></content:encoded>
 </item>
 <item>
@@ -351,7 +364,12 @@ mod tests {
             Some("https://science.nasa.gov/image-article/apod-2026-december-12-phaethons-brood/")
         );
         assert_eq!(entries[0].canonical_media_key(), "apod:2026-12-12");
+        assert_eq!(
+            entries[0].description.as_deref(),
+            Some("Based on its well-measured orbit, these meteors come from asteroid Phaethon.")
+        );
         assert_eq!(entries[1].date, "2026-12-05");
+        assert_eq!(entries[1].description, None);
         assert_eq!(
             entries[1].image_url,
             "https://assets.science.nasa.gov/apod/2026/december/Fornax.png"

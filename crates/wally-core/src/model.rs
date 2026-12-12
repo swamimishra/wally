@@ -70,6 +70,62 @@ pub struct PhotoEntry {
     /// Bing markets that served this exact image (empty for other sources).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markets: Vec<String>,
+    /// The story behind the photo, in plain text: Bing's caption, the Wikimedia Commons
+    /// file description or NASA's explanation. `None` for your own pictures and for photos
+    /// saved before Wally kept descriptions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Length of the "About this photo" summary on the Home screen, in characters.
+///
+/// About three lines in the 442-pixel side panel, so the recent photos below stay visible.
+pub const ABOUT_SUMMARY_CHARS: usize = 160;
+
+impl PhotoEntry {
+    /// The web page to open for "Learn more" about this photo, if it has one.
+    ///
+    /// Only `https://` and `http://` addresses are returned, so a bad feed value can never
+    /// make Wally open a file or another program.
+    #[must_use]
+    pub fn learn_more_url(&self) -> Option<&str> {
+        self.license
+            .source_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+    }
+
+    /// The photo's story cut to about `max_chars` characters, ending on a whole word with "…".
+    ///
+    /// Returns `None` when there is no description.
+    #[must_use]
+    pub fn about_summary(&self, max_chars: usize) -> Option<String> {
+        let text = self.description.as_deref()?.trim();
+        if text.is_empty() {
+            return None;
+        }
+        if text.chars().count() <= max_chars {
+            return Some(text.to_owned());
+        }
+        let cut: String = text.chars().take(max_chars).collect();
+        // Back up to the last space so a word is never split in half.
+        let trimmed = cut
+            .rsplit_once(' ')
+            .map_or(cut.as_str(), |(head, _)| head)
+            .trim_end_matches([',', ';', ':', '.', ' ']);
+        Some(format!("{trimmed}…"))
+    }
+}
+
+/// Turns raw description text into one tidy line, or `None` if nothing is left.
+///
+/// Collapses runs of spaces and line breaks, so feeds that wrap text at fixed widths
+/// (like NASA's) read as normal sentences.
+#[must_use]
+pub fn clean_description(raw: &str) -> Option<String> {
+    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty()).then_some(text)
 }
 
 impl PhotoEntry {
@@ -570,6 +626,7 @@ mod tests {
                 source_url: None,
             },
             markets: Vec::new(),
+            description: None,
         };
 
         let us = mk_entry(
@@ -582,5 +639,69 @@ mod tests {
         assert_eq!(us.canonical_media_key(), "ohr:emperorantarctica");
         assert_eq!(us.canonical_media_key(), in_uhd.canonical_media_key());
         assert_eq!(us.canonical_media_key(), row.canonical_media_key());
+    }
+
+    fn about_entry(description: Option<&str>, source_url: Option<&str>) -> PhotoEntry {
+        PhotoEntry {
+            id: String::from("x"),
+            date: String::from("2026-12-12"),
+            source: PhotoSourceId::NasaApod,
+            title: String::from("Orion"),
+            location: None,
+            credit: String::from("NASA"),
+            image_url: String::from("https://apod.nasa.gov/x.jpg"),
+            license: PhotoLicense {
+                label: String::from("Public domain (NASA)"),
+                source_url: source_url.map(str::to_owned),
+            },
+            markets: Vec::new(),
+            description: description.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn about_summary_keeps_short_stories_and_cuts_long_ones_on_a_word() {
+        let short = about_entry(Some("A bright nebula."), None);
+        assert_eq!(
+            short.about_summary(280).as_deref(),
+            Some("A bright nebula.")
+        );
+
+        let long = about_entry(
+            Some("Stars are born inside this glowing cloud of gas"),
+            None,
+        );
+        assert_eq!(long.about_summary(20).as_deref(), Some("Stars are born…"));
+
+        assert_eq!(about_entry(None, None).about_summary(280), None);
+        assert_eq!(about_entry(Some("   "), None).about_summary(280), None);
+    }
+
+    #[test]
+    fn learn_more_only_opens_web_pages() {
+        let web = about_entry(None, Some("https://apod.nasa.gov/apod/ap261212.html"));
+        assert_eq!(
+            web.learn_more_url(),
+            Some("https://apod.nasa.gov/apod/ap261212.html")
+        );
+        assert_eq!(
+            about_entry(None, Some("file:///etc/passwd")).learn_more_url(),
+            None
+        );
+        assert_eq!(about_entry(None, Some("calc.exe")).learn_more_url(), None);
+        assert_eq!(about_entry(None, None).learn_more_url(), None);
+    }
+
+    #[test]
+    fn photos_saved_without_a_story_still_load() {
+        let json = r#"{"id":"x","date":"2026-12-01","source":"bing","title":"t","location":null,
+            "credit":"c","image_url":"https://www.bing.com/x.jpg","license":{"label":"l","source_url":null}}"#;
+        let entry: PhotoEntry = serde_json::from_str(json).expect("old metadata still parses");
+        assert_eq!(entry.description, None);
+        assert!(
+            !serde_json::to_string(&entry)
+                .unwrap()
+                .contains("description")
+        );
     }
 }

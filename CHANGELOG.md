@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Fixes and better macOS and Linux support, tested on real desktops.
 
 ### Added
+- **About this photo:** the Home screen shows a short description of the photo under its title, with a **Learn more** link to the photo's own page on Bing, Wikimedia Commons or NASA. The Library shows the same link for the photo you pick, and the tray menu has **About Today's Photo**. Photos saved before this pick up their description on the next update.
 - **Automatic releases:** merging a version change into `main` now builds every download and publishes the GitHub Release by itself, with the notes from this changelog.
 - **Wallpaper portal on Linux:** when the desktop's own tool fails, or on a desktop Wally doesn't know, it asks the desktop's standard wallpaper portal. Inside Flatpak it uses only the portal, so the Flatpak build can now change the wallpaper.
 - **Lock screen on more Linux desktops:** KDE Plasma and Cinnamon join GNOME.

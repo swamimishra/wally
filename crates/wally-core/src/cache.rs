@@ -379,6 +379,7 @@ mod tests {
                     source_url: None,
                 },
                 markets: Vec::new(),
+                description: None,
             },
             full_path: format!("cache/full/{id}.jpg"),
             preview_path: Some(format!("cache/preview/{id}.jpg")),
