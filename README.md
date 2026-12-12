@@ -69,6 +69,7 @@ crates/
 ```
 
 - **Modern CI/CD Pipeline:** Cross-OS `fmt`, `clippy -D warnings`, and `test` matrix (`windows-latest`, `ubuntu-latest` + `aarch64-apple-darwin` check), `cargo-deny` license/RustSec audit (`deny.toml`), Windows release binary & Inno Setup installer build + `< 10 MB` budget gates + CLI smoke tests, Dependabot, and automated GitHub Releases (`.github/workflows/release.yml`).
+- **Feature Map:** See [FEATURES.md](FEATURES.md) for what works today, what is partial, and what is planned.
 - **Agentic Engineering Ready:** See [AGENTS.md](AGENTS.md), [docs/DESIGN.md](docs/DESIGN.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
