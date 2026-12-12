@@ -20,6 +20,8 @@ To release a new version:
 2. Raise `version` in `Cargo.toml` to `x.y.z`.
 3. Merge the pull request. The release appears on GitHub's Releases page once the builds finish.
 
+After publishing, `.github/workflows/check-release.yml` downloads the new release on real macOS and Linux machines, checks the files against `SHA256SUMS.txt`, installs them and runs a real update that sets the wallpaper. You can also run it by hand from the Actions tab for any tag.
+
 ## How the files are filled in
 
 The winget, Homebrew and Flatpak files are templates with `__VERSION__` and `__SHA256_...__` placeholders. When a release is built, `.github/workflows/release.yml` runs `render-manifests.sh` with the new downloads and uploads the filled-in files as the **install-manifests** artifact on that workflow run. Nothing is sent anywhere automatically.
