@@ -6,6 +6,7 @@
 pub mod apod;
 pub mod bing;
 pub mod cache;
+pub mod layout;
 pub mod model;
 pub mod release;
 pub mod source;
@@ -13,6 +14,7 @@ pub mod wikimedia;
 
 pub use bing::{BingParser, BingRequest};
 pub use cache::{CacheManifest, CachedPhoto, PrunePlan, RotationChoice};
+pub use layout::{BlurLayout, blur_layout, needs_blurred_background};
 pub use model::{
     ABOUT_SUMMARY_CHARS, BingMarket, FitMode, PhotoEntry, PhotoLicense, PhotoSourceId, PinState,
     RotationInterval, Settings, ThemePreference, clean_description, date_parts,

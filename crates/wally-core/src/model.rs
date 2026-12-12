@@ -208,13 +208,18 @@ pub enum FitMode {
     Center,
     /// Span a single image across multiple monitors.
     Span,
+    /// Show the whole photo in front of a blurred, enlarged copy of itself, so tall or square
+    /// photos fill the screen without being cut off. Wally draws this picture itself and then
+    /// sets it with Fill, because no desktop offers it.
+    Blur,
 }
 
 impl FitMode {
     /// Returns all supported fit modes in UI display order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Fill,
         Self::Fit,
+        Self::Blur,
         Self::Stretch,
         Self::Tile,
         Self::Center,
@@ -231,6 +236,7 @@ impl FitMode {
             Self::Tile => "Tile",
             Self::Center => "Center",
             Self::Span => "Span",
+            Self::Blur => "Blur",
         }
     }
 }

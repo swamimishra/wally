@@ -202,5 +202,6 @@
   "settings.version_check": "新しいバージョンを知らせる",
   "settings.version_check_hint": "1 日 1 回 GitHub に確認します。あなたの情報は送信されません",
   "status.version_check_on": "新しいバージョンが出たら Wally がお知らせします",
-  "status.version_check_off": "Wally は新しいバージョンを確認しません"
+  "status.version_check_off": "Wally は新しいバージョンを確認しません",
+  "fit.blur": "ぼかし背景"
 }
