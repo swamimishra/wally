@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Shuffle your favorites:** with auto-rotate on, turn on **Rotate favorites only** to use just your favorite photos and **Shuffle** to pick the next one at random. Both work in the scheduled background run too.
 - **Every Bing market in the library:** Wally now fetches all 15 Bing markets (United States, United Kingdom, India, Australia, Canada, New Zealand, Germany, France, French Canada, Spain, Italy, Brazil, Japan, China and Rest of world) and remembers which markets showed each photo. Pick a **Default Bing market** in Settings to choose which one becomes your wallpaper.
 - **Wikimedia Commons Picture of the Day:** a new free source with no key. Each photo keeps its author and licence (for example CC BY-SA 4.0) and a link to its file page.
 - **NASA Astronomy Picture of the Day:** a new free source. It uses NASA's shared demo key by default; you can add your own free key in Settings for more requests. Videos are skipped, and each photo keeps its copyright line or "Public domain (NASA)".

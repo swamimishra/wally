@@ -318,6 +318,10 @@ pub struct Settings {
     pub fill_library_from_all_sources: bool,
     /// Optional personal NASA API key; empty uses NASA's shared `DEMO_KEY`.
     pub nasa_api_key: String,
+    /// Rotate only through favorite photos (needs at least two favorites).
+    pub rotate_favorites_only: bool,
+    /// Pick the next rotated photo at random instead of in library order.
+    pub shuffle_rotation: bool,
 }
 
 impl Settings {
@@ -352,6 +356,8 @@ impl Default for Settings {
             rotation_interval: RotationInterval::Daily,
             fill_library_from_all_sources: true,
             nasa_api_key: String::new(),
+            rotate_favorites_only: false,
+            shuffle_rotation: false,
         }
     }
 }

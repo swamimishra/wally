@@ -302,6 +302,8 @@ enum Message {
     ScreenshotStep(usize),
     ScreenshotTaken(usize, window::Screenshot),
     RotationSelected(RotationInterval),
+    ToggleRotateFavorites(bool),
+    ToggleShuffleRotation(bool),
     RotationTick,
     ToggleLockScreen(bool),
     ToggleStartAtLogon(bool),
@@ -709,6 +711,27 @@ impl WallyApp {
                         self.status = format!("Scheduler update failed: {err}");
                     }
                 }
+            }
+            Message::ToggleRotateFavorites(enabled) => {
+                self.settings.rotate_favorites_only = enabled;
+                self.persist_settings();
+                let favorites = self.manifest.favorite_ids.len();
+                self.status = match (enabled, favorites) {
+                    (false, _) => String::from("Auto-rotate will use your whole library."),
+                    (true, 0 | 1) => String::from(
+                        "Auto-rotate will use your favorites. Mark at least two photos as favorites to start.",
+                    ),
+                    (true, n) => format!("Auto-rotate will use your {n} favorites."),
+                };
+            }
+            Message::ToggleShuffleRotation(enabled) => {
+                self.settings.shuffle_rotation = enabled;
+                self.persist_settings();
+                self.status = if enabled {
+                    String::from("Auto-rotate will pick photos in random order.")
+                } else {
+                    String::from("Auto-rotate will go through photos in order.")
+                };
             }
             Message::RotationTick => {
                 let hours = self.settings.rotation_interval.hours();
@@ -1363,6 +1386,29 @@ impl WallyApp {
             PhotoSourceId::Local => PhotoSourceId::Bing,
             other => other,
         };
+        let rotation_options: Element<'_, Message> =
+            if self.settings.rotation_interval == RotationInterval::Daily {
+                column![].into()
+            } else {
+                column![
+                    setting_toggle_card(
+                        p,
+                        "Rotate favorites only",
+                        "Use only photos you marked as favorites",
+                        self.settings.rotate_favorites_only,
+                        Message::ToggleRotateFavorites,
+                    ),
+                    setting_toggle_card(
+                        p,
+                        "Shuffle",
+                        "Pick the next photo at random",
+                        self.settings.shuffle_rotation,
+                        Message::ToggleShuffleRotation,
+                    ),
+                ]
+                .spacing(8)
+                .into()
+            };
         let fill_hint = match primary {
             PhotoSourceId::WikimediaPotd => {
                 "Also add Bing (all markets) and NASA Astronomy photos to the library"
@@ -1469,6 +1515,7 @@ impl WallyApp {
                     .width(Length::Fixed(122.0))
                     .into(),
                 ),
+                rotation_options,
                 setting_toggle_card(
                     p,
                     LOCK_SCREEN_LABEL,

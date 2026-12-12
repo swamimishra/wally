@@ -72,6 +72,7 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 - **Pure Rust UI (`iced`):** No Electron, no WebView2, no HTML/CSS—rendered directly with `iced` `tiny-skia` (~45 MB Working Set / ~18 MB private RAM when open) and a bounded image handle cache.
 - **Zero-UAC Windows Task Scheduler:** Registers per-user `LogonTrigger` + daily `CalendarTrigger` with `StartWhenAvailable` and `LeastPrivilege` from Settings or via `--install-task` / `--uninstall-task`.
 - **Free photo sources, no sign-up:** **Bing** (all 15 markets, pick your default market), **Wikimedia Commons Picture of the Day** and **NASA Astronomy Picture of the Day**. Pick where your wallpaper comes from; the library can collect from all three. Every photo keeps its author and licence.
+- **Shuffle your favorites:** auto-rotate every 1 to 12 hours through your whole library or only your favorites, in order or at random.
 
 ---
 
