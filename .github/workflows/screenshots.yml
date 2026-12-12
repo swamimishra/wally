@@ -1,0 +1,123 @@
+name: Screenshots
+
+# Takes real screenshots of Wally's main screens on Windows, macOS and Linux and commits them to
+# docs/screenshots/ on the pull request's branch. Runs when a pull request has the `screenshots`
+# label, when its branch starts with `docs/screenshots`, or by hand from the Actions tab.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: screenshots-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Capture (${{ matrix.os }})
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'screenshots') ||
+      startsWith(github.head_ref, 'docs/screenshots')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+          - os: ubuntu-latest
+            name: linux
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux packages (virtual display, feh to set the wallpaper)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config xvfb libxkbcommon-x11-0 feh
+
+      - name: Build
+        run: cargo build --release -p wally-app
+
+      # Fills the library with today's real photos. Setting the runner's wallpaper may fail on a
+      # headless machine; the photos are saved either way.
+      - name: Download today's photos (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 12
+        continue-on-error: true
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ./target/release/wally --update --force
+      - name: Download today's photos (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 12
+        continue-on-error: true
+        run: ./target/release/wally --update --force
+      - name: Download today's photos (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 12
+        continue-on-error: true
+        shell: pwsh
+        run: Start-Process -FilePath .\target\release\wally.exe -ArgumentList '--update','--force' -Wait -NoNewWindow
+
+      - name: Capture screens (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ./target/release/wally --screenshots shots/${{ matrix.name }}
+      - name: Capture screens (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: ./target/release/wally --screenshots shots/${{ matrix.name }}
+      - name: Capture screens (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: Start-Process -FilePath .\target\release\wally.exe -ArgumentList '--screenshots',"shots\${{ matrix.name }}" -Wait -NoNewWindow
+
+      - name: List screenshots
+        shell: bash
+        run: ls -l shots/${{ matrix.name }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: shots/
+          if-no-files-found: error
+
+  commit:
+    name: Commit screenshots
+    needs: capture
+    # Only branches in this repository can be pushed to (not forks).
+    if: >-
+      always() && needs.capture.result != 'skipped' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: screenshots-*
+          path: docs/screenshots
+          merge-multiple: true
+      - name: Commit and push
+        run: |
+          ls -lR docs/screenshots
+          git add docs/screenshots
+          if git diff --cached --quiet; then
+            echo "No screenshot changes."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Update README screenshots"
+          git push

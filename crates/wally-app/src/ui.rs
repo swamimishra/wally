@@ -70,9 +70,14 @@ fn side_panel_position(window_size: Size, monitor_size: Size) -> Point {
 ///
 /// # Errors
 /// Returns an [`iced::Error`] if window initialization fails.
-pub fn run(start_minimized: bool) -> iced::Result {
+pub fn run(start_minimized: bool, screenshot_dir: Option<PathBuf>) -> iced::Result {
     iced::application(
-        move || WallyApp::new(start_minimized),
+        move || {
+            WallyApp::new(
+                start_minimized && screenshot_dir.is_none(),
+                screenshot_dir.clone(),
+            )
+        },
         WallyApp::update,
         WallyApp::view,
     )
@@ -254,7 +259,19 @@ struct WallyApp {
     window_id: Option<window::Id>,
     image_cache: BoundedHandleCache,
     logo_handle: iced_image::Handle,
+    /// Set by `--screenshots DIR`: capture each main screen into DIR, then exit.
+    screenshot_dir: Option<PathBuf>,
+    screenshots_started: bool,
 }
+
+/// Screens captured by `--screenshots`, in order: (file name, panel, dark theme).
+const SCREENSHOTS: [(&str, ActivePanel, bool); 5] = [
+    ("home", ActivePanel::Home, false),
+    ("library", ActivePanel::Library, false),
+    ("settings", ActivePanel::Settings, false),
+    ("about", ActivePanel::About, false),
+    ("home-dark", ActivePanel::Home, true),
+];
 
 #[derive(Debug, Clone)]
 enum Message {
@@ -282,6 +299,8 @@ enum Message {
     MarketSelected(BingMarket),
     ToggleFillAllSources(bool),
     NasaKeyChanged(String),
+    ScreenshotStep(usize),
+    ScreenshotTaken(usize, window::Screenshot),
     RotationSelected(RotationInterval),
     RotationTick,
     ToggleLockScreen(bool),
@@ -295,7 +314,7 @@ enum Message {
 }
 
 impl WallyApp {
-    fn new(start_minimized: bool) -> (Self, Task<Message>) {
+    fn new(start_minimized: bool, screenshot_dir: Option<PathBuf>) -> (Self, Task<Message>) {
         let storage = AppStorage::open_default().ok();
         let mut recovered_files: Vec<&str> = Vec::new();
         let mut settings = match storage.as_ref().map(AppStorage::load_settings_checked) {
@@ -367,6 +386,8 @@ impl WallyApp {
             window_id: None,
             image_cache: BoundedHandleCache::default(),
             logo_handle: icon::ui_handle(),
+            screenshot_dir,
+            screenshots_started: false,
         };
         app.warm_visible_handles();
 
@@ -434,6 +455,50 @@ impl WallyApp {
             Message::ShowWindow => return self.restore_and_focus_window(),
             Message::WindowOpened(id) => {
                 self.window_id = Some(id);
+                if self.screenshot_dir.is_some() && !self.screenshots_started {
+                    self.screenshots_started = true;
+                    return self.update(Message::ScreenshotStep(0));
+                }
+            }
+            Message::ScreenshotStep(step) => {
+                let (Some((_, panel, dark)), Some(id)) = (SCREENSHOTS.get(step), self.window_id)
+                else {
+                    return iced::exit();
+                };
+                self.active_panel = *panel;
+                self.settings.theme_mode = if *dark {
+                    ThemePreference::Dark
+                } else {
+                    ThemePreference::Light
+                };
+                self.warm_visible_handles();
+                // Give images a moment to load and the frame to redraw before capturing.
+                return Task::perform(
+                    async { std::thread::sleep(std::time::Duration::from_millis(1500)) },
+                    |()| Message::NoOp,
+                )
+                .chain(
+                    window::screenshot(id).map(move |shot| Message::ScreenshotTaken(step, shot)),
+                );
+            }
+            Message::ScreenshotTaken(step, shot) => {
+                if let (Some(dir), Some((name, _, _))) =
+                    (&self.screenshot_dir, SCREENSHOTS.get(step))
+                {
+                    let path = dir.join(format!("{name}.png"));
+                    let saved = std::fs::create_dir_all(dir).ok().and_then(|()| {
+                        image::RgbaImage::from_raw(
+                            shot.size.width,
+                            shot.size.height,
+                            shot.rgba.to_vec(),
+                        )
+                    });
+                    match saved.map(|img| img.save(&path)) {
+                        Some(Ok(())) => println!("saved {}", path.display()),
+                        _ => eprintln!("could not save {}", path.display()),
+                    }
+                }
+                return self.update(Message::ScreenshotStep(step + 1));
             }
             Message::CloseRequested(id) => {
                 self.window_id = Some(id);

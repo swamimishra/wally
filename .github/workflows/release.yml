@@ -200,7 +200,7 @@ jobs:
           Section: graphics
           Priority: optional
           Architecture: amd64
-          Depends: libc6 (>= 2.35), libssl3
+          Depends: libc6 (>= 2.35), libssl3, libxkbcommon-x11-0
           Recommends: zenity
           Maintainer: Swami Mishra <https://github.com/swamimishra>
           Homepage: https://github.com/swamimishra/wally
