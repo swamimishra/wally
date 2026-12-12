@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-12
+
+The library fills with every market's photos straight after an upgrade.
+
+### Fixed
+- After upgrading from an older version, the library showed only one photo until the next day. The first update of a new version (or after sources or markets are added) now runs at once instead of waiting out the same-day check, and opening Wally starts it in the background.
+- When downloads run out of time, the next update carries on at once instead of waiting six hours.
+
 ## [0.5.2] - 2026-12-12
 
 About this photo: the story behind each wallpaper.
