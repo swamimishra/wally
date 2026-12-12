@@ -194,5 +194,13 @@
   "tray.tooltip": "Wally — रोज़ का वॉलपेपर",
   "date.format": "{weekday}, {day} {month} {year}",
   "date.weekdays": "सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार",
-  "date.months": "जनवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्तूबर|नवंबर|दिसंबर"
+  "date.months": "जनवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्तूबर|नवंबर|दिसंबर",
+  "notice.new_version": "Wally {0} आ गया है",
+  "notice.you_have": "आपके पास {0} है। नया संस्करण GitHub पर है।",
+  "notice.get": "पाएँ",
+  "notice.later": "अभी नहीं",
+  "settings.version_check": "नए संस्करणों के बारे में बताएँ",
+  "settings.version_check_hint": "दिन में एक बार GitHub से पूछता है; आपके बारे में कुछ नहीं भेजा जाता",
+  "status.version_check_on": "नया संस्करण आने पर Wally आपको बताएगा",
+  "status.version_check_off": "Wally नए संस्करण नहीं जाँचेगा"
 }

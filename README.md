@@ -34,6 +34,7 @@
 - **In your language.** English, Spanish, French, German, Portuguese, Hindi, Japanese or Simplified Chinese. Wally picks your computer's language by default.
 - **Credits every photographer.** Each photo keeps its author and licence.
 - **The story behind each photo.** A short description sits under today's photo, with a Learn more link to the photo's own page. The tray menu has it too.
+- **Tells you about new versions.** When a newer Wally is out, a small notice on the Home screen links to the download page. Wally never installs anything by itself, and you can turn the check off.
 - **Works on Windows, macOS and Linux.** Small, quick downloads.
 
 The full list, with what works today and what's coming, is in the **[feature map](FEATURES.md)**.
@@ -140,7 +141,7 @@ cargo test --workspace
 cargo build --release -p wally-app
 
 # Build Windows Setup installer (requires Inno Setup 6)
-iscc /DAppVersion=0.5.2 installer/wally.iss
+iscc /DAppVersion=0.5.3 installer/wally.iss
 
 # CLI modes
 cargo run -p wally-app                         # Open desktop UI

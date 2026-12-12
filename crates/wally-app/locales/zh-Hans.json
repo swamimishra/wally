@@ -194,5 +194,13 @@
   "tray.tooltip": "Wally — 每日壁纸",
   "date.format": "{year}年{month_num}月{day}日 {weekday}",
   "date.weekdays": "星期一|星期二|星期三|星期四|星期五|星期六|星期日",
-  "date.months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月"
+  "date.months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+  "notice.new_version": "Wally {0} 已发布",
+  "notice.you_have": "你的版本是 {0}。新版本在 GitHub 上。",
+  "notice.get": "获取",
+  "notice.later": "以后再说",
+  "settings.version_check": "有新版本时告诉我",
+  "settings.version_check_hint": "每天向 GitHub 查询一次；不会发送任何关于你的信息",
+  "status.version_check_on": "有新版本时 Wally 会告诉你",
+  "status.version_check_off": "Wally 不会检查新版本"
 }

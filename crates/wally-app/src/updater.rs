@@ -15,8 +15,8 @@ use ureq::{
 };
 use wally_core::{
     BingMarket, BingParser, BingRequest, CacheManifest, CachedPhoto, CoreError, PhotoEntry,
-    PhotoLicense, PhotoSourceId, PinState, RotationChoice, Settings, apod, iso_date_from_unix_secs,
-    long_date, wikimedia,
+    PhotoLicense, PhotoSourceId, PinState, RotationChoice, Settings, VersionCheck, apod,
+    iso_date_from_unix_secs, long_date, release, wikimedia,
 };
 use wally_platform::{
     PlatformError, default_lock_screen_setter, default_task_scheduler, default_wallpaper_backend,
@@ -321,6 +321,45 @@ fn sources_to_fetch(settings: &Settings) -> Vec<PhotoSourceId> {
     list
 }
 
+/// Describes everything an update fetches: this app version, its sources and Bing markets.
+///
+/// Stored after a complete update, so the first run of a newer version (or one with more
+/// sources or markets) fetches straight away instead of waiting for the same-day debounce.
+pub(crate) fn fetch_scope(settings: &Settings) -> String {
+    let sources: Vec<String> = sources_to_fetch(settings)
+        .iter()
+        .map(|source| format!("{source:?}"))
+        .collect();
+    let fetches_bing = sources_to_fetch(settings)
+        .iter()
+        .any(|source| matches!(source, PhotoSourceId::Bing | PhotoSourceId::Local));
+    let markets = if fetches_bing {
+        let mut list = vec![BingMarket::from_code(&settings.region).0];
+        list.extend(Settings::GLOBAL_BING_MARKETS);
+        list.join(",")
+    } else {
+        String::new()
+    };
+    format!(
+        "{};{};{markets}",
+        env!("CARGO_PKG_VERSION"),
+        sources.join(",")
+    )
+}
+
+/// Returns `true` when an automatic update would run now (used when the app opens).
+pub(crate) fn update_due(settings: &Settings, manifest: &CacheManifest) -> bool {
+    let now_secs = current_unix_secs();
+    manifest
+        .should_skip_update_for_scope(
+            now_secs,
+            &iso_date_from_unix_secs(now_secs),
+            false,
+            &fetch_scope(settings),
+        )
+        .is_none()
+}
+
 fn fetch_all_sources(
     http: &HttpSources,
     settings: &Settings,
@@ -418,11 +457,65 @@ fn wallpaper_candidates<'a>(entries: &'a [PhotoEntry], settings: &Settings) -> V
     ordered
 }
 
+/// Picks what an update downloads: the wallpaper first, then the newest of the rest, and
+/// only as many as the library keeps.
+fn photos_to_download(first: &PhotoEntry, entries: &[PhotoEntry], keep: usize) -> Vec<PhotoEntry> {
+    let first_key = first.canonical_media_key();
+    let mut list: Vec<PhotoEntry> = Vec::with_capacity(entries.len());
+    list.push(first.clone());
+    list.extend(
+        entries
+            .iter()
+            .filter(|e| e.canonical_media_key() != first_key)
+            .cloned(),
+    );
+    list.truncate(keep.max(1));
+    list
+}
+
 /// Runs a single update pass and returns an optional human-readable status message.
+///
+/// Afterwards it also checks for a new Wally version when one is due (at most once a day),
+/// so the notice is ready the next time the window opens, even for people who rarely open it.
 ///
 /// # Errors
 /// Returns [`UpdateError`] if fetching, caching, or applying the wallpaper fails.
 pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateError> {
+    let result = run_photo_update(dry_run, force);
+    if !dry_run
+        && let Ok(storage) = AppStorage::open_default()
+        && let Ok(settings) = storage.load_settings()
+    {
+        check_for_new_version(&storage, &settings, current_unix_secs());
+    }
+    result
+}
+
+/// Asks GitHub whether a newer Wally has been published, at most once a day, and saves the
+/// answer in `version-check.json`. Returns what Wally now knows.
+///
+/// Nothing is downloaded or installed, and nothing about the person is sent: it is one
+/// request for the newest release number. Does nothing when the setting is off.
+pub fn check_for_new_version(
+    storage: &AppStorage,
+    settings: &Settings,
+    now_secs: u64,
+) -> VersionCheck {
+    let mut check = storage.load_version_check();
+    if !settings.check_for_new_versions || !check.is_due(now_secs) {
+        return check;
+    }
+    let found = HttpSources::new()
+        .get_text(release::LATEST_RELEASE_API_URL)
+        .and_then(|json| release::parse_latest_release(&json))
+        .map(|latest| latest.version)
+        .ok();
+    check.record(now_secs, found);
+    let _ = storage.save_version_check(&check);
+    check
+}
+
+fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateError> {
     let Some(_guard) = try_acquire_instance_lock(UPDATE_MUTEX_NAME)? else {
         return Ok(Some(tr("update.in_progress").to_owned()));
     };
@@ -433,7 +526,11 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     let now_secs = current_unix_secs();
     let today_iso = iso_date_from_unix_secs(now_secs);
 
-    if !dry_run && let Some(reason) = manifest.should_skip_update(now_secs, &today_iso, force) {
+    let scope = fetch_scope(&settings);
+    if !dry_run
+        && let Some(reason) =
+            manifest.should_skip_update_for_scope(now_secs, &today_iso, force, &scope)
+    {
         let rot_hours = settings.rotation_interval.hours();
         if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
             return rotate_next_wallpaper(&storage, &mut manifest, &settings);
@@ -490,16 +587,7 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
 
     // Download the likely wallpaper first, then the newest of the rest, and only as many as
     // the library keeps, so nothing is downloaded just to be pruned straight away.
-    let mut to_cache: Vec<PhotoEntry> = Vec::with_capacity(outcome.entries.len());
-    to_cache.push(candidates[0].clone());
-    to_cache.extend(
-        outcome
-            .entries
-            .iter()
-            .filter(|e| e.canonical_media_key() != candidates[0].canonical_media_key())
-            .cloned(),
-    );
-    to_cache.truncate(settings.retention_days.max(1));
+    let to_cache = photos_to_download(candidates[0], &outcome.entries, settings.retention_days);
 
     let agent = http.agent.clone();
     let deadline = Instant::now() + DOWNLOAD_BUDGET;
@@ -524,6 +612,9 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     };
 
     manifest.record_attempt_success(now_secs, &today_iso);
+    // Photos left for later because the time budget ran out mean the next run should carry
+    // on straight away rather than wait out the same-day debounce.
+    manifest.record_fetch_scope((report.deferred == 0).then_some(scope.as_str()));
 
     let mut applied_msg = tr("update.updated").to_owned();
     if manifest.should_auto_apply()
@@ -1131,6 +1222,99 @@ mod tests {
         assert_eq!(sources_to_fetch(&settings), vec![PhotoSourceId::NasaApod]);
         settings.source = PhotoSourceId::Local;
         assert_eq!(sources_to_fetch(&settings), vec![PhotoSourceId::Bing]);
+    }
+
+    #[test]
+    fn library_fills_with_every_market_for_the_last_fifteen_days() {
+        let (storage, root) = temp_storage("all-markets");
+        // What an older version left behind: one photo from the default market.
+        let mut manifest = CacheManifest::default();
+        let good = jpeg_bytes();
+        let fetch = |_: &str| Ok(good.clone());
+        let old = vec![bing_entry(
+            "2026-12-12",
+            "Shared2026-12-12",
+            "en-US",
+            "Horses",
+        )];
+        cache_new_entries(&storage, &mut manifest, &old, None, &fetch);
+        assert_eq!(manifest.items.len(), 1);
+
+        // Every market answers both of its pages (days 1 to 8 and 9 to 15). Half the photos
+        // are shared with en-US, the rest are only shown in that market.
+        let days: Vec<String> = (1..=15).rev().map(|d| format!("2026-12-{d:02}")).collect();
+        let pages: Vec<Result<Vec<PhotoEntry>, CoreError>> = Settings::GLOBAL_BING_MARKETS
+            .iter()
+            .flat_map(|market| {
+                let photos: Vec<PhotoEntry> = days
+                    .iter()
+                    .enumerate()
+                    .map(|(i, day)| {
+                        let slug = if i % 2 == 0 || *market == "en-US" {
+                            format!("Shared{day}")
+                        } else {
+                            format!("{}{day}", market.replace('-', ""))
+                        };
+                        bing_entry(day, &slug, market, &slug)
+                    })
+                    .collect();
+                [Ok(photos[..8].to_vec()), Ok(photos[8..].to_vec())]
+            })
+            .collect();
+        let entries = merge_unique_pages(pages).expect("pages merge");
+        // 8 shared days plus 7 market-only days in each of the 14 other markets.
+        assert_eq!(entries.len(), 8 + 7 + 14 * 7);
+
+        let settings = Settings::default();
+        let candidates = wallpaper_candidates(&entries, &settings);
+        let keep = 200;
+        let to_cache = photos_to_download(candidates[0], &entries, keep);
+        let report = cache_new_entries(&storage, &mut manifest, &to_cache, None, &fetch);
+        assert_eq!(
+            report.added,
+            entries.len() - 1,
+            "only the horses photo was there"
+        );
+        assert_eq!(manifest.items.len(), entries.len());
+
+        let markets: std::collections::HashSet<&str> = manifest
+            .items
+            .iter()
+            .flat_map(|item| item.entry.markets.iter().map(String::as_str))
+            .collect();
+        assert_eq!(markets.len(), Settings::GLOBAL_BING_MARKETS.len());
+        let dates: std::collections::HashSet<&str> = manifest
+            .items
+            .iter()
+            .map(|item| item.entry.date.as_str())
+            .collect();
+        assert_eq!(dates.len(), 15);
+
+        // With the default library size the newest photos are kept and nothing is wasted.
+        let default_keep = Settings::default().retention_days;
+        assert_eq!(
+            photos_to_download(candidates[0], &entries, default_keep).len(),
+            default_keep.min(entries.len())
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn fetch_scope_changes_with_version_sources_and_markets() {
+        let mut settings = Settings::default();
+        let all = fetch_scope(&settings);
+        assert!(all.starts_with(env!("CARGO_PKG_VERSION")));
+        for market in Settings::GLOBAL_BING_MARKETS {
+            assert!(all.contains(market), "{market} is part of the scope");
+        }
+        settings.fill_library_from_all_sources = false;
+        assert_ne!(
+            fetch_scope(&settings),
+            all,
+            "fewer sources is a different scope"
+        );
+        settings.source = PhotoSourceId::NasaApod;
+        assert!(!fetch_scope(&settings).contains("en-GB"));
     }
 
     #[test]

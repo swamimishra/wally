@@ -1,6 +1,6 @@
 # Wally Feature Map
 
-What Wally can do today, and what's still coming. Up to date with **v0.5.2** and everything merged into `main` since.
+What Wally can do today, and what's still coming. Up to date with **v0.5.3** and everything merged into `main` since.
 
 **Legend:** ✅ Working · 🟡 Partly working · 🗓️ Planned · ❌ Not planned
 
@@ -23,6 +23,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.2** and
 | Full dates, like "Saturday, 12 December 2026" | ✅ |
 | Each photo's photographer and licence shown | ✅ |
 | The story behind each photo, with a Learn more link to its own page | ✅ |
+| A notice when a new version of Wally is out (you decide whether to install it) | ✅ |
 | Windows installer, no administrator password needed | ✅ |
 | macOS and Linux apps | 🟡 New; works in testing, not yet tried on many computers |
 | Install with one command (winget, Homebrew, Flatpak) | 🗓️ Files ready, not yet published |
@@ -69,6 +70,7 @@ flowchart LR
     UI --> U3[Feedback to GitHub Issues ✅]
     UI --> U4[8 languages ✅]
     UI --> U5[About this photo ✅]
+    UI --> U6[New version notice ✅]
 
     W --> SHIP[Distribution]
     SHIP --> D1[Inno Setup installer ✅]
@@ -112,7 +114,7 @@ flowchart LR
 | Headless `--update` that exits | ✅ | 0 MB idle by default; `--dry-run` and `--force` flags. |
 | Zero-UAC scheduled task | ✅ | Per-user logon + daily trigger, `--install-task` / `--uninstall-task`. |
 | Opt-in system tray | ✅ | Open, Update Today's Photo, Next Cached Photo, About Today's Photo, Quit (`wally-app/src/tray.rs`). |
-| Single instance, debounce and retry backoff | ✅ | Named mutexes; a second launch focuses the running window. |
+| Single instance, debounce and retry backoff | ✅ | Named mutexes; a second launch focuses the running window. The first update after an upgrade, or after sources or markets are added, runs at once (also when the app opens) so the library fills straight away. |
 
 ## Library and cache
 
@@ -133,6 +135,7 @@ flowchart LR
 | Windows 11 style controls | ✅ | Settings dropdowns, switches, text boxes and the scrollbar follow Windows 11's look in both themes: light controls with a thin border, accent colour only for what is on or selected. An open dropdown closes when the panel scrolls (`wally-app/src/ui.rs`, `fluent_picker`). |
 | Languages | ✅ | English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese, from JSON files in `crates/wally-app/locales/` (`wally-app/src/i18n.rs`). Settings → **Language** defaults to the computer's language (via `sys-locale`), falling back to English. Translations other than English are machine-made. The tray menu switches language on the next start; the command line stays in English. |
 | About this photo | ✅ | Home shows the photo's description (Bing caption, Wikimedia `ImageDescription`, NASA explanation) cut to about three lines, with a **Learn more** link to the photo's own page; the Library shows the link for the selected photo. Only `http`/`https` links open. Stored as `PhotoEntry::description`; older saved photos get it on the next update (`wally-core/src/model.rs`, `wally-app/src/ui.rs`). |
+| New version notice | ✅ | At most once a day (when the window opens or `--update` runs), one request to GitHub's `releases/latest` API for the newest version number. A newer finished release shows a notice on Home; **Get it** opens `github.com/swamimishra/wally/releases/tag/v<version>`, built from the number rather than taken from the answer. **Not now** hides that version. Nothing is downloaded or installed; Settings → **Tell me about new versions** turns it off. State in `version-check.json` (`wally-core/src/release.rs`, `wally-app/src/updater.rs`). |
 | Feedback | ✅ | Copies sanitized diagnostics or opens a pre-filled GitHub Issue. No telemetry. |
 
 ## Distribution and engineering

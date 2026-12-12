@@ -194,5 +194,13 @@
   "tray.tooltip": "Wally — Daily Wallpaper",
   "date.format": "{weekday}, {day} {month} {year}",
   "date.weekdays": "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday",
-  "date.months": "January|February|March|April|May|June|July|August|September|October|November|December"
+  "date.months": "January|February|March|April|May|June|July|August|September|October|November|December",
+  "notice.new_version": "Wally {0} is out",
+  "notice.you_have": "You have {0}. The new version is on GitHub.",
+  "notice.get": "Get it",
+  "notice.later": "Not now",
+  "settings.version_check": "Tell me about new versions",
+  "settings.version_check_hint": "Asks GitHub once a day; nothing about you is sent",
+  "status.version_check_on": "Wally will tell you when a new version is out",
+  "status.version_check_off": "Wally won't check for new versions"
 }

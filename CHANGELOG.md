@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **New version notice:** once a day, Wally asks GitHub whether a newer version is out and, if so, shows a small notice on the Home screen with a **Get it** button that opens the release page. **Not now** hides it until an even newer version comes out. Wally never installs anything by itself, sends nothing about you, and you can turn the check off in Settings → **Tell me about new versions**.
+
 ### Changed
 - **Settings look like Windows 11:** dropdowns are light (dark in the dark theme) with a thin border, rounded corners and a small arrow, and their lists use a quiet grey highlight instead of bright blue. Switches that are off now show clearly, text boxes and the scrollbar match, and an open dropdown closes when you scroll so it no longer floats over the Settings title. The extra gap under some settings is gone.
+
+## [0.5.3] - 2026-12-12
+
+The library fills with every market's photos straight after an upgrade.
+
+### Fixed
+- After upgrading from an older version, the library showed only one photo until the next day. The first update of a new version (or after sources or markets are added) now runs at once instead of waiting out the same-day check, and opening Wally starts it in the background.
+- When downloads run out of time, the next update carries on at once instead of waiting six hours.
 
 ## [0.5.2] - 2026-12-12
 

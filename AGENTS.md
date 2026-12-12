@@ -36,18 +36,19 @@ docs/                # ARCHITECTURE.md, DESIGN.md, MACOS_LINUX.md, screenshots/
 | Linux desktops and systemd user timer | `crates/wally-platform/src/linux.rs`, `unix.rs`, `templates.rs` |
 | Command-line flags and entry point | `crates/wally-app/src/main.rs` |
 | Download, apply and rotate (`run_update`, `rotate_next_wallpaper`) | `crates/wally-app/src/updater.rs` |
+| New version notice (`VersionCheck`, `Version`, GitHub release parser) | `crates/wally-core/src/release.rs`; the check itself is `check_for_new_version` in `crates/wally-app/src/updater.rs` |
 | Desktop UI screens, messages, `BoundedHandleCache` | `crates/wally-app/src/ui.rs` |
 | Tray icon and menu | `crates/wally-app/src/tray.rs` |
 | Translations (`tr`, `trf`, `long_date`, `Language`) and the language files | `crates/wally-app/src/i18n.rs`, `crates/wally-app/locales/*.json` |
 | `settings.json` and `metadata.json` on disk (atomic writes, repair of corrupt files) | `crates/wally-app/src/storage.rs` |
 
-User data lives in the per-user local data folder from the `directories` crate (`ProjectDirs::from("", "", "wally")`), for example `%LOCALAPPDATA%\wally\data` on Windows.
+User data lives in the per-user local data folder from the `directories` crate (`ProjectDirs::from("", "", "wally")`), for example `%LOCALAPPDATA%\wally\data` on Windows. It holds `settings.json`, `metadata.json`, `version-check.json` and the `cache/` folder.
 
 ## Rules that must not break
 
 1. **0 MB idle by default.** When `settings.background_tray_mode` is `false`, `wally --update` exits as soon as it finishes, and closing the window ends the process.
 2. **Offline-first startup.** The UI never waits on the network. It paints from `metadata.json` and the pre-sized thumbnails in `cache/thumb/` and `cache/preview/`.
-3. **No ads, no telemetry, no browser or search changes.** Feedback only opens a pre-filled GitHub issue or copies diagnostics.
+3. **No ads, no telemetry, no browser or search changes.** Feedback only opens a pre-filled GitHub issue or copies diagnostics. Apart from photo downloads, the only network request is the new-version check: at most once a day, one anonymous request to GitHub's `releases/latest` API, off when `settings.check_for_new_versions` is `false`. Wally never downloads or installs a new version by itself.
 4. **Size and memory budgets.** The Windows release `wally.exe` and the installer each stay under 10 MB (checked in CI). Image handles stay bounded with `BoundedHandleCache`; never decode full-size photos for the thumbnail strip.
 5. **Pruning protects photos.** `CacheManifest::plan_prune` always keeps the active photo, the pinned photo, favourites and My collections.
 6. **Crate boundaries.** `wally-core` does no file or network I/O in unit tests. OS-specific code goes in `wally-platform` behind a trait. `wally-app` wires them together.

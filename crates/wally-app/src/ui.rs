@@ -20,7 +20,7 @@ use iced::{
 };
 use wally_core::{
     ABOUT_SUMMARY_CHARS, BingMarket, CacheManifest, CachedPhoto, FitMode, PhotoSourceId,
-    RotationInterval, Settings, ThemePreference,
+    RotationInterval, Settings, ThemePreference, VersionCheck, release,
 };
 
 use crate::{
@@ -311,6 +311,8 @@ struct WallyApp {
     picker_open: bool,
     /// Flipped when Settings scrolls while a dropdown is open, to close it (see `view_settings`).
     settings_scroll_flip: bool,
+    /// What Wally knows about newer versions (`version-check.json`).
+    version_check: VersionCheck,
 }
 
 /// Screens captured by `--screenshots`, in order: (file name, panel, dark theme).
@@ -367,6 +369,9 @@ enum Message {
     SubmitFeedbackGitHub,
     CopyDiagnostics,
     OpenUrl(String),
+    VersionChecked(VersionCheck),
+    DismissVersionNotice,
+    ToggleVersionCheck(bool),
 }
 
 impl WallyApp {
@@ -431,6 +436,34 @@ impl WallyApp {
             status = tr("status.started_normally").to_owned();
         }
 
+        let version_check = storage
+            .as_ref()
+            .map(AppStorage::load_version_check)
+            .unwrap_or_default();
+        // Ask GitHub about a newer version in the background, at most once a day. The window
+        // never waits for it (offline-first), and screenshots stay the same on every run.
+        let version_task = match &storage {
+            Some(store)
+                if screenshot_dir.is_none()
+                    && settings.check_for_new_versions
+                    && version_check.is_due(updater::current_unix_epoch_secs()) =>
+            {
+                let store = store.clone();
+                let settings = settings.clone();
+                Task::perform(
+                    async move {
+                        updater::check_for_new_version(
+                            &store,
+                            &settings,
+                            updater::current_unix_epoch_secs(),
+                        )
+                    },
+                    Message::VersionChecked,
+                )
+            }
+            _ => Task::none(),
+        };
+
         let mut app = Self {
             storage,
             settings,
@@ -452,11 +485,28 @@ impl WallyApp {
             screenshots_started: false,
             picker_open: false,
             settings_scroll_flip: false,
+            version_check,
         };
         app.warm_visible_handles();
 
         let init_task = window::oldest().map(|id| id.map_or(Message::NoOp, Message::WindowOpened));
-        (app, init_task)
+        // After an upgrade (or when sources or markets were added) fill the library straight
+        // away, instead of showing only what the older version kept until the next scheduled
+        // update. The same debounce as the scheduled update applies, so it is a no-op otherwise.
+        let launch_update = app.screenshot_dir.is_none()
+            && app.storage.is_some()
+            && !app.manifest.items.is_empty()
+            && updater::update_due(&app.settings, &app.manifest);
+        if launch_update {
+            app.updating = true;
+            app.status = tr("status.fetching").to_owned();
+            let update = Task::perform(
+                async { updater::run_update(false, false).map_err(|err| err.to_string()) },
+                Message::UpdateFinished,
+            );
+            return (app, Task::batch([init_task, version_task, update]));
+        }
+        (app, Task::batch([init_task, version_task]))
     }
 
     fn effective_dark(&self) -> bool {
@@ -906,8 +956,88 @@ impl WallyApp {
                     self.status = trf("status.browser_failed", &[&err]);
                 }
             }
+            Message::VersionChecked(check) => {
+                self.version_check = check;
+            }
+            Message::DismissVersionNotice => {
+                if let Some(version) = self.new_version() {
+                    self.version_check.dismiss(version);
+                    if let Some(storage) = &self.storage {
+                        let _ = storage.save_version_check(&self.version_check);
+                    }
+                }
+            }
+            Message::ToggleVersionCheck(enabled) => {
+                self.settings.check_for_new_versions = enabled;
+                self.persist_settings();
+                self.status = if enabled {
+                    tr("status.version_check_on").to_owned()
+                } else {
+                    tr("status.version_check_off").to_owned()
+                };
+                if enabled
+                    && let Some(storage) = &self.storage
+                    && self
+                        .version_check
+                        .is_due(updater::current_unix_epoch_secs())
+                {
+                    let store = storage.clone();
+                    let settings = self.settings.clone();
+                    return Task::perform(
+                        async move {
+                            updater::check_for_new_version(
+                                &store,
+                                &settings,
+                                updater::current_unix_epoch_secs(),
+                            )
+                        },
+                        Message::VersionChecked,
+                    );
+                }
+            }
         }
         Task::none()
+    }
+
+    /// The newer version to tell people about, if checks are on and they haven't said "Not now".
+    fn new_version(&self) -> Option<wally_core::Version> {
+        self.settings
+            .check_for_new_versions
+            .then(|| self.version_check.notice(env!("CARGO_PKG_VERSION")))
+            .flatten()
+    }
+
+    fn view_version_notice(&self, p: WallyPalette) -> Option<Element<'_, Message>> {
+        let version = self.new_version()?;
+        let page = release::release_page_url(version);
+        Some(card_box(
+            p,
+            10.0,
+            10,
+            row![
+                column![
+                    text(trf("notice.new_version", &[&version]))
+                        .size(13)
+                        .color(p.text),
+                    text(trf("notice.you_have", &[&env!("CARGO_PKG_VERSION")]))
+                        .size(11)
+                        .color(p.muted),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+                button(text(tr("notice.later")).size(12))
+                    .padding([6, 10])
+                    .style(pill_button_style(p, false))
+                    .on_press(Message::DismissVersionNotice),
+                button(text(tr("notice.get")).size(12))
+                    .padding([6, 10])
+                    .style(pill_button_style(p, true))
+                    .on_press(Message::OpenUrl(page)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .into(),
+        ))
     }
 
     fn apply_index(&mut self, idx: usize) {
@@ -1235,6 +1365,7 @@ impl WallyApp {
                 )
             };
 
+        let notice = self.view_version_notice(p);
         let recent_header = row![
             text(tr("home.highlights")).size(12).color(p.muted),
             container(row![].width(Length::Fill)).width(Length::Fill),
@@ -1251,14 +1382,16 @@ impl WallyApp {
             .iter()
             .enumerate()
             .filter_map(|(i, item)| (item.entry.source != PhotoSourceId::Local).then_some(i))
-            .take(6)
+            // One row fewer while the new-version notice is showing, so everything still fits.
+            .take(if notice.is_some() { 3 } else { 6 })
             .collect();
         let recent_grid = self.build_photo_grid(p, &recent_indices, 106.0);
 
-        column![header, hero, recent_header, recent_grid]
-            .spacing(10)
-            .height(Length::Fill)
-            .into()
+        let mut page = column![header].spacing(10).height(Length::Fill);
+        if let Some(notice) = notice {
+            page = page.push(notice);
+        }
+        page.push(hero).push(recent_header).push(recent_grid).into()
     }
 
     fn view_library(&self, p: WallyPalette) -> Element<'_, Message> {
@@ -1632,6 +1765,13 @@ impl WallyApp {
                 tr("settings.tray_hint"),
                 self.settings.background_tray_mode,
                 Message::ToggleBackgroundTray,
+            ),
+            setting_toggle_card(
+                p,
+                tr("settings.version_check"),
+                tr("settings.version_check_hint"),
+                self.settings.check_for_new_versions,
+                Message::ToggleVersionCheck,
             ),
             text(tr("settings.display")).size(13).color(p.muted),
             setting_picker_card(

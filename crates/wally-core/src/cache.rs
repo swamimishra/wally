@@ -41,6 +41,12 @@ pub struct CacheManifest {
     pub last_success_date: Option<String>,
     /// Consecutive failed update attempts used for exponential backoff.
     pub consecutive_failures: u32,
+    /// What the last complete update fetched (app version, sources and markets).
+    ///
+    /// When this differs from what Wally would fetch now (after an upgrade, or when sources
+    /// or markets were added), the next update runs right away instead of waiting out the
+    /// same-day debounce, so the library fills with everything the new version offers.
+    pub last_fetch_scope: Option<String>,
     /// Unix timestamp (seconds) of the last intra-day wallpaper rotation.
     pub last_rotated_epoch_secs: Option<u64>,
     /// User-favorited wallpaper IDs protected from retention pruning.
@@ -148,20 +154,61 @@ impl CacheManifest {
             return Some("already checked recently today");
         }
 
-        if let Some(last_attempt) = self.last_attempt_epoch_secs {
-            let elapsed = now_epoch_secs.saturating_sub(last_attempt);
-            if self.consecutive_failures > 0 {
-                let shift = (self.consecutive_failures - 1).min(5);
-                let backoff = (MIN_RECHECK_SECS << shift).min(MAX_BACKOFF_SECS);
-                if elapsed < backoff {
-                    return Some("backing off after recent network failure");
-                }
-            } else if elapsed < MIN_RECHECK_SECS {
-                return Some("checked within the last 15 minutes");
-            }
+        if let Some(reason) = self.backoff_reason(now_epoch_secs) {
+            return Some(reason);
+        }
+
+        if let Some(last_attempt) = self.last_attempt_epoch_secs
+            && self.consecutive_failures == 0
+            && now_epoch_secs.saturating_sub(last_attempt) < MIN_RECHECK_SECS
+        {
+            return Some("checked within the last 15 minutes");
         }
 
         None
+    }
+
+    /// Like [`Self::should_skip_update`], but runs right away when `scope` (what Wally would
+    /// fetch now) differs from what the last complete update fetched. Only the backoff after
+    /// a network failure still applies then, so a broken connection is not hammered.
+    #[must_use]
+    pub fn should_skip_update_for_scope(
+        &self,
+        now_epoch_secs: u64,
+        today_iso: &str,
+        force: bool,
+        scope: &str,
+    ) -> Option<&'static str> {
+        if force || self.items.is_empty() {
+            return None;
+        }
+        if self.fetch_scope_changed(scope) {
+            return self.backoff_reason(now_epoch_secs);
+        }
+        self.should_skip_update(now_epoch_secs, today_iso, force)
+    }
+
+    /// Returns `true` when the last complete update did not fetch `scope`.
+    #[must_use]
+    pub fn fetch_scope_changed(&self, scope: &str) -> bool {
+        self.last_fetch_scope.as_deref() != Some(scope)
+    }
+
+    /// Records what a complete update fetched; `None` means the next update should run again
+    /// right away (for example when downloads ran out of time).
+    pub fn record_fetch_scope(&mut self, scope: Option<&str>) {
+        self.last_fetch_scope = scope.map(str::to_owned);
+    }
+
+    fn backoff_reason(&self, now_epoch_secs: u64) -> Option<&'static str> {
+        let last_attempt = self.last_attempt_epoch_secs?;
+        if self.consecutive_failures == 0 {
+            return None;
+        }
+        let shift = (self.consecutive_failures - 1).min(5);
+        let backoff = (MIN_RECHECK_SECS << shift).min(MAX_BACKOFF_SECS);
+        (now_epoch_secs.saturating_sub(last_attempt) < backoff)
+            .then_some("backing off after recent network failure")
     }
 
     /// Records a failed background update attempt and increments exponential backoff.
@@ -685,6 +732,59 @@ mod tests {
             manifest
                 .should_skip_update(50_000 + MIN_RECHECK_SECS, "2026-12-03", false)
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn first_run_after_an_upgrade_or_new_markets_fetches_right_away() {
+        let scope = "0.5.3;bing,wikimedia,nasa;en-US,en-GB";
+        // An older Wally checked today and kept one photo, and wrote no fetch scope.
+        let mut manifest = CacheManifest::default();
+        manifest.upsert(sample_cached("horses", "2026-12-12"));
+        manifest.record_attempt_success(10_000, "2026-12-12");
+        assert!(
+            manifest
+                .should_skip_update(10_060, "2026-12-12", false)
+                .is_some(),
+            "the old rule waits six hours"
+        );
+        assert!(
+            manifest
+                .should_skip_update_for_scope(10_060, "2026-12-12", false, scope)
+                .is_none(),
+            "the new version fetches every market straight away"
+        );
+
+        // Once a complete update fetched this scope, the usual debounce is back.
+        manifest.record_attempt_success(10_100, "2026-12-12");
+        manifest.record_fetch_scope(Some(scope));
+        assert!(
+            manifest
+                .should_skip_update_for_scope(10_200, "2026-12-12", false, scope)
+                .is_some()
+        );
+
+        // More markets or sources mean a new scope, so it fetches again.
+        let wider = "0.5.3;bing,wikimedia,nasa;en-US,en-GB,de-DE";
+        assert!(
+            manifest
+                .should_skip_update_for_scope(10_200, "2026-12-12", false, wider)
+                .is_none()
+        );
+
+        // Downloads that ran out of time leave no scope, so the next run carries on.
+        manifest.record_fetch_scope(None);
+        assert!(
+            manifest
+                .should_skip_update_for_scope(10_300, "2026-12-12", false, scope)
+                .is_none()
+        );
+
+        // A failing network still backs off, even with a new scope.
+        manifest.record_attempt_failure(10_400);
+        assert_eq!(
+            manifest.should_skip_update_for_scope(10_500, "2026-12-12", false, wider),
+            Some("backing off after recent network failure")
         );
     }
 
