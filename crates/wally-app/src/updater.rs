@@ -184,9 +184,31 @@ impl HttpSources {
         let end = iso_date_from_unix_secs(now_secs.saturating_sub(SECS_PER_DAY));
         let start =
             iso_date_from_unix_secs(now_secs.saturating_sub(EXTRA_SOURCE_DAYS * SECS_PER_DAY));
-        // NASA's API often takes well over 12 seconds to answer a multi-day request.
-        let body = self.get_text_within(&apod::range_url(api_key, &start, &end), APOD_TIMEOUT)?;
-        apod::parse_range(&body)
+        // NASA's API often takes well over 12 seconds to answer a multi-day request, and is
+        // sometimes down altogether (it answers 503). The APOD website stays up, so read each
+        // day's page from there when the API fails.
+        let from_api = self
+            .get_text_within(&apod::range_url(api_key, &start, &end), APOD_TIMEOUT)
+            .and_then(|body| apod::parse_range(&body));
+        match from_api {
+            Ok(entries) => Ok(entries),
+            Err(api_err) => {
+                let dates: Vec<String> = (1..=EXTRA_SOURCE_DAYS)
+                    .map(|back| {
+                        iso_date_from_unix_secs(now_secs.saturating_sub(back * SECS_PER_DAY))
+                    })
+                    .collect();
+                let days = run_parallel(dates, |date| {
+                    let url = apod::day_page_url(&date).ok_or_else(|| CoreError::Parse {
+                        source_name: "NASA APOD",
+                        reason: format!("bad date {date}"),
+                    })?;
+                    let html = self.get_text(&url)?;
+                    apod::parse_day_page(&html, &date).map(|entry| vec![entry])
+                });
+                merge_unique_pages(days).map_err(|_| api_err)
+            }
+        }
     }
 }
 
@@ -1245,5 +1267,43 @@ mod tests {
         assert!(cached.full_path.starts_with("cache/full/"));
         assert!(!cached.full_path.contains(".."));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn merging_keeps_the_newest_date_and_replaces_only_empty_titles() {
+        let mut kept = bing_entry("2026-12-01", "Fox", "en-US", "Info");
+        let newer = bing_entry("2026-12-03", "Fox", "de-DE", "Ein Fuchs");
+        merge_into(&mut kept, &newer);
+        assert_eq!(kept.date, "2026-12-03");
+        assert_eq!(kept.title, "Ein Fuchs", "a placeholder title is replaced");
+        let later = bing_entry("2026-12-02", "Fox", "fr-FR", "Un renard");
+        merge_into(&mut kept, &later);
+        assert_eq!(kept.title, "Ein Fuchs", "a real title is kept");
+        assert_eq!(
+            kept.date, "2026-12-03",
+            "an older sighting never moves the date back"
+        );
+        assert!(has_richer_title("", "A"));
+        assert!(!has_richer_title("A", "B"));
+        assert!(!has_richer_title("", " info "));
+    }
+
+    #[test]
+    fn merged_library_is_newest_first_and_keeps_partial_results() {
+        let pages = vec![
+            Err(CoreError::Transport(String::from("down"))),
+            Ok(vec![
+                bing_entry("2026-12-01", "A", "en-US", "A"),
+                bing_entry("2026-12-05", "B", "en-US", "B"),
+            ]),
+            Ok(vec![bing_entry("2026-12-03", "C", "en-GB", "C")]),
+        ];
+        let merged = merge_unique_pages(pages).expect("one source answered");
+        let dates: Vec<&str> = merged.iter().map(|e| e.date.as_str()).collect();
+        assert_eq!(dates, ["2026-12-05", "2026-12-03", "2026-12-01"]);
+        assert!(
+            merge_unique_pages(Vec::new()).is_err(),
+            "no sources means no photos"
+        );
     }
 }

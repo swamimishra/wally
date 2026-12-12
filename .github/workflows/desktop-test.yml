@@ -190,7 +190,7 @@ jobs:
           start=$(date -u -d '5 days ago' +%F)
           short=$(date -u -d yesterday +%y%m%d)
           probe() {
-            code=$(curl -s -o /tmp/body -w '%{http_code} in %{time_total}s' --max-time 60 "$2" || echo "no answer")
+            code=$(curl -sL -o /tmp/body -w '%{http_code} in %{time_total}s from %{url_effective} (%{num_redirects} redirects)' --max-time 60 "$2" || echo "no answer")
             echo "$1: $code"
             head -c 300 /tmp/body; echo
             echo "::notice title=NASA $1::$code"
@@ -198,3 +198,4 @@ jobs:
           probe "API one day" "https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&date=$day&thumbs=false"
           probe "API five days" "https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&start_date=$start&end_date=$day&thumbs=false"
           probe "Website page" "https://apod.nasa.gov/apod/ap$short.html"
+          grep -oiE 'href="image/[^"]+"' /tmp/body | head -2 || echo "no picture link on the page"

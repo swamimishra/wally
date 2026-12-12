@@ -104,6 +104,108 @@ pub fn parse_range(json_body: &str) -> Result<Vec<PhotoEntry>, CoreError> {
     Ok(entries)
 }
 
+/// Reads one day's APOD web page, used when NASA's API is down or slow.
+///
+/// The page gives the full-size picture as a link to `image/...`, the title in the page
+/// title, and the credit (with "Copyright" when the picture isn't public domain).
+///
+/// # Errors
+/// Returns [`CoreError::Parse`] when the page holds no still image (for example a video day).
+pub fn parse_day_page(html: &str, iso_date: &str) -> Result<PhotoEntry, CoreError> {
+    let parse_err = |reason: &str| CoreError::Parse {
+        source_name: "NASA APOD",
+        reason: reason.to_owned(),
+    };
+    let lower = html.to_ascii_lowercase();
+    let image_url = ["href=\"image/", "src=\"image/"]
+        .iter()
+        .find_map(|marker| {
+            lower.match_indices(marker).find_map(|(at, _)| {
+                let start = at + marker.len() - "image/".len();
+                let end = start + lower[start..].find('"')?;
+                let url = format!("https://apod.nasa.gov/apod/{}", &html[start..end]);
+                is_still_image(&url).then_some(url)
+            })
+        })
+        .ok_or_else(|| parse_err("no still image on the page"))?;
+
+    let title = lower
+        .find("<title>")
+        .and_then(|at| {
+            let start = at + "<title>".len();
+            let end = start + lower[start..].find("</title>")?;
+            let raw = &html[start..end];
+            let after = raw.split_once(" - ").map_or(raw, |(_, t)| t);
+            Some(collapse_text(after))
+        })
+        .unwrap_or_default();
+
+    let credit_block = lower.find("credit").map(|at| {
+        let end = lower[at..]
+            .find("</center>")
+            .map_or(lower.len(), |e| at + e);
+        collapse_text(&strip_tags(&html[at..end]))
+    });
+    let (label, credit) = match credit_block {
+        Some(block) if block.to_ascii_lowercase().contains("copyright") => {
+            let owner = block
+                .split_once(':')
+                .map_or(block.as_str(), |(_, who)| who)
+                .trim()
+                .to_owned();
+            let owner = if owner.is_empty() {
+                String::from("see the APOD page")
+            } else {
+                owner
+            };
+            (format!("© {owner}"), owner)
+        }
+        _ => (String::from("Public domain (NASA)"), String::from("NASA")),
+    };
+
+    Ok(PhotoEntry {
+        id: iso_date.to_owned(),
+        date: iso_date.to_owned(),
+        source: PhotoSourceId::NasaApod,
+        title,
+        location: None,
+        credit,
+        image_url,
+        license: PhotoLicense {
+            label,
+            source_url: apod_page(iso_date),
+        },
+        markets: Vec::new(),
+    })
+}
+
+fn strip_tags(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&").replace("&nbsp;", " ")
+}
+
+fn collapse_text(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The APOD web page for a date, e.g. `https://apod.nasa.gov/apod/ap261212.html`.
+#[must_use]
+pub fn day_page_url(iso_date: &str) -> Option<String> {
+    apod_page(iso_date)
+}
+
 /// The APOD web page for a date, e.g. `https://apod.nasa.gov/apod/ap261212.html`.
 fn apod_page(iso_date: &str) -> Option<String> {
     let (year, month, day) = crate::parse_iso_date(iso_date)?;
@@ -147,6 +249,46 @@ mod tests {
         );
         assert_eq!(entries[1].license.label, "Public domain (NASA)");
         assert_eq!(entries[1].canonical_media_key(), "apod:2026-12-10");
+    }
+
+    const PAGE: &str = r#"<html><head>
+<title> APOD: 2026 December 12 - Geminids over
+ the Desert </title></head><body><center><h1>Astronomy Picture of the Day</h1>
+<p><a href="image/2612/gem_big.jpg">
+<IMG SRC="image/2612/gem_1024.jpg" alt="meteors"></a></center>
+<center><b> Geminids over the Desert </b> <br>
+<b> Image Credit &amp; <a href="lib/about_apod.html#srapply">Copyright</a>: </b>
+<a href="https://example.com">Jane  Sky</a>
+</center><p> Explanation: ...</p></body></html>"#;
+
+    #[test]
+    fn reads_a_day_page_when_the_api_is_down() {
+        let entry = parse_day_page(PAGE, "2026-12-12").expect("parse page");
+        assert_eq!(entry.title, "Geminids over the Desert");
+        assert_eq!(
+            entry.image_url,
+            "https://apod.nasa.gov/apod/image/2612/gem_big.jpg"
+        );
+        assert_eq!(entry.license.label, "© Jane Sky");
+        assert_eq!(entry.credit, "Jane Sky");
+        assert_eq!(entry.canonical_media_key(), "apod:2026-12-12");
+        assert_eq!(
+            day_page_url("2026-12-12").as_deref(),
+            Some("https://apod.nasa.gov/apod/ap261212.html")
+        );
+    }
+
+    #[test]
+    fn day_page_without_copyright_is_public_domain_and_videos_are_skipped() {
+        let nasa = PAGE.replace(
+            r#"<b> Image Credit &amp; <a href="lib/about_apod.html#srapply">Copyright</a>: </b>"#,
+            "<b> Image Credit: </b>",
+        );
+        let entry = parse_day_page(&nasa, "2026-12-12").expect("parse page");
+        assert_eq!(entry.license.label, "Public domain (NASA)");
+        let video = r#"<title>APOD: 2026 December 11 - Sun</title>
+<iframe src="https://www.youtube.com/embed/abc"></iframe><center>Video Credit: NASA</center>"#;
+        assert!(parse_day_page(video, "2026-12-11").is_err());
     }
 
     #[test]
