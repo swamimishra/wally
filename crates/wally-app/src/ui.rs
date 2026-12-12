@@ -1436,7 +1436,7 @@ impl WallyApp {
                 12,
                 column![
                     text("Open Source & Community").size(13).color(p.text),
-                    text("Built openly in India by Swami Mishra with Gemini / Antigravity. Pull requests and issues welcome on GitHub.")
+                    text("Built openly in India by Swami Mishra with Claude and Gemini / Antigravity. Pull requests and issues welcome on GitHub.")
                         .size(11)
                         .color(p.muted),
                 ]
