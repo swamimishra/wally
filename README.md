@@ -57,7 +57,7 @@ Existing daily wallpaper apps often stay resident in RAM 24/7, ship heavy browse
 - **Opt-in system tray mode:** Toggle **"Keep icon in system tray when closing"** in Settings (or during installation) to hide to the Windows notification area (`tray-icon`) with *Open*, *Update Today's Photo*, *Next Cached Photo*, and *Quit*.
 - **Pure Rust UI (`iced`):** No Electron, no WebView2, no HTML/CSS—rendered directly with `iced` `tiny-skia` (~45 MB Working Set / ~18 MB private RAM when open) and a bounded image handle cache.
 - **Zero-UAC Windows Task Scheduler:** Registers per-user `LogonTrigger` + daily `CalendarTrigger` with `StartWhenAvailable` and `LeastPrivilege` from Settings or via `--install-task` / `--uninstall-task`.
-- **Pluggable photo sources:** Starting with **Bing Daily Feed** (`v0.1`–`v0.2`), followed by **Wikimedia Commons Picture of the Day** (`v0.5`) as the open-licensed public release default.
+- **Free photo sources, no sign-up:** **Bing** (all 15 markets, pick your default market), **Wikimedia Commons Picture of the Day** and **NASA Astronomy Picture of the Day**. Pick where your wallpaper comes from; the library can collect from all three. Every photo keeps its author and licence.
 
 ---
 

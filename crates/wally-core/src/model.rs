@@ -11,8 +11,10 @@ pub enum PhotoSourceId {
     Bing,
     /// User-imported local wallpapers ("My collections").
     Local,
-    /// Wikimedia Commons Picture of the Day (planned public release default).
+    /// Wikimedia Commons Picture of the Day (free licences, no API key).
     WikimediaPotd,
+    /// NASA Astronomy Picture of the Day (free; works without a personal API key).
+    NasaApod,
 }
 
 impl PhotoSourceId {
@@ -22,8 +24,18 @@ impl PhotoSourceId {
         match self {
             Self::Bing => "Bing Daily Photo",
             Self::Local => "My Collection",
-            Self::WikimediaPotd => "Wikimedia Commons POTD",
+            Self::WikimediaPotd => "Wikimedia Commons",
+            Self::NasaApod => "NASA Astronomy",
         }
+    }
+
+    /// Online sources that can fill the library and supply the daily wallpaper.
+    pub const ONLINE: [Self; 3] = [Self::Bing, Self::WikimediaPotd, Self::NasaApod];
+}
+
+impl std::fmt::Display for PhotoSourceId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.display_name())
     }
 }
 
@@ -55,6 +67,9 @@ pub struct PhotoEntry {
     pub image_url: String,
     /// Licensing and attribution details.
     pub license: PhotoLicense,
+    /// Bing markets that served this exact image (empty for other sources).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markets: Vec<String>,
 }
 
 impl PhotoEntry {
@@ -64,8 +79,11 @@ impl PhotoEntry {
     /// `OHR.EmperorAntarctica_EN-IN797..._UHD.jpg` resolve to `"ohr:emperorantarctica"`.
     #[must_use]
     pub fn canonical_media_key(&self) -> String {
-        if self.source == PhotoSourceId::Local {
-            return format!("local:{}", self.id);
+        match self.source {
+            PhotoSourceId::Local => return format!("local:{}", self.id),
+            PhotoSourceId::WikimediaPotd => return format!("wikimedia:{}", self.id),
+            PhotoSourceId::NasaApod => return format!("apod:{}", self.id),
+            PhotoSourceId::Bing => {}
         }
         if let Some(slug) = extract_bing_ohr_slug(&self.image_url) {
             return format!("ohr:{slug}");
@@ -276,11 +294,12 @@ impl std::fmt::Display for RotationInterval {
 pub struct Settings {
     /// Active photo feed.
     pub source: PhotoSourceId,
-    /// Locale/market code for regional feeds (e.g., `"en-US"`, `"en-IN"`).
+    /// Default Bing market (e.g., `"en-US"`, `"en-IN"`): its photo of the day becomes the
+    /// wallpaper when the source is Bing. Every market still fills the library.
     pub region: String,
     /// Preferred wallpaper placement mode.
     pub fit_mode: FitMode,
-    /// Number of daily photos to retain in the rolling cache.
+    /// How many online photos to keep in the library (oldest removed first; favorites kept).
     pub retention_days: usize,
     /// Whether to also update the lock screen when supported.
     pub set_lock_screen: bool,
@@ -295,24 +314,27 @@ pub struct Settings {
     pub theme_mode: ThemePreference,
     /// Periodic intra-day wallpaper rotation interval (`Daily` disables rotation).
     pub rotation_interval: RotationInterval,
+    /// Download every online source into the library, not only the chosen one.
+    pub fill_library_from_all_sources: bool,
+    /// Optional personal NASA API key; empty uses NASA's shared `DEMO_KEY`.
+    pub nasa_api_key: String,
 }
 
 impl Settings {
-    /// Representative regional Bing market hubs ordered with English metadata preferred first.
+    /// Every Bing market Wally downloads, English metadata first so titles stay readable.
     ///
-    /// Probing these hubs across Bing's 15-day archive covers every unique global Bing image
-    /// without per-market user configuration clutter.
-    pub const GLOBAL_BING_MARKETS: [&'static str; 9] = [
-        "en-US", "en-IN", "en-GB", "en-AU", "zh-CN", "ja-JP", "de-DE", "fr-FR", "ROW",
+    /// Each market can show a different photo on the same day; identical images served by
+    /// several markets are stored once.
+    pub const GLOBAL_BING_MARKETS: [&'static str; 15] = [
+        "en-US", "en-GB", "en-IN", "en-AU", "en-CA", "en-NZ", "de-DE", "fr-FR", "fr-CA", "es-ES",
+        "it-IT", "pt-BR", "ja-JP", "zh-CN", "ROW",
     ];
 
-    /// Supported Bing market/region presets kept for CLI compatibility.
-    pub const REGIONS: [&'static str; 8] = [
-        "en-US", "en-IN", "en-GB", "de-DE", "fr-FR", "ja-JP", "zh-CN", "ROW",
-    ];
+    /// Markets offered as the default market in Settings (same list).
+    pub const REGIONS: [&'static str; 15] = Self::GLOBAL_BING_MARKETS;
 
-    /// Supported rolling cache retention day presets.
-    pub const RETENTION_PRESETS: [usize; 4] = [15, 30, 60, 90];
+    /// How many online photos the library may keep (oldest are removed first).
+    pub const RETENTION_PRESETS: [usize; 5] = [15, 30, 60, 90, 200];
 }
 
 impl Default for Settings {
@@ -328,8 +350,128 @@ impl Default for Settings {
             deduplicate_photos: true,
             theme_mode: ThemePreference::System,
             rotation_interval: RotationInterval::Daily,
+            fill_library_from_all_sources: true,
+            nasa_api_key: String::new(),
         }
     }
+}
+
+/// A Bing market code wrapped for display in pickers (e.g. "India (en-IN)").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BingMarket(pub &'static str);
+
+impl BingMarket {
+    /// All markets in picker order.
+    #[must_use]
+    pub fn all() -> Vec<Self> {
+        Settings::REGIONS.iter().map(|code| Self(code)).collect()
+    }
+
+    /// Returns the market for `code`, falling back to `en-US` for unknown codes.
+    #[must_use]
+    pub fn from_code(code: &str) -> Self {
+        Settings::REGIONS
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(code.trim()))
+            .map_or(Self("en-US"), |known| Self(known))
+    }
+
+    /// Country or area name for the market.
+    #[must_use]
+    pub fn place(self) -> &'static str {
+        match self.0 {
+            "en-US" => "United States",
+            "en-GB" => "United Kingdom",
+            "en-IN" => "India",
+            "en-AU" => "Australia",
+            "en-CA" => "Canada (English)",
+            "en-NZ" => "New Zealand",
+            "de-DE" => "Germany",
+            "fr-FR" => "France",
+            "fr-CA" => "Canada (French)",
+            "es-ES" => "Spain",
+            "it-IT" => "Italy",
+            "pt-BR" => "Brazil",
+            "ja-JP" => "Japan",
+            "zh-CN" => "China",
+            "ROW" => "Rest of world",
+            _ => "Other",
+        }
+    }
+}
+
+impl std::fmt::Display for BingMarket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.place())
+    }
+}
+
+/// Days since 1970-01-01 for a civil date (Howard Hinnant's `days_from_civil`).
+const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Parses `YYYY-MM-DD` into `(year, month, day)` when it is a real calendar date.
+#[must_use]
+pub fn parse_iso_date(iso: &str) -> Option<(i64, i64, i64)> {
+    let mut parts = iso.trim().splitn(3, '-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.get(..2)?.parse().ok()?;
+    if !(1..=12).contains(&month) || day < 1 {
+        return None;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let month_len = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (day <= month_len).then_some((year, month, day))
+}
+
+/// Writes an ISO date out in full, e.g. `"2026-12-12"` → `"Saturday, 12 December 2026"`.
+///
+/// Anything that isn't a valid `YYYY-MM-DD` date is returned unchanged.
+#[must_use]
+pub fn long_date(iso: &str) -> String {
+    const WEEKDAYS: [&str; 7] = [
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+    ];
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let Some((year, month, day)) = parse_iso_date(iso) else {
+        return iso.to_owned();
+    };
+    // 1970-01-01 was a Thursday.
+    let weekday = WEEKDAYS[days_from_civil(year, month, day).rem_euclid(7) as usize];
+    let month_name = MONTHS[(month - 1) as usize];
+    format!("{weekday}, {day} {month_name} {year}")
 }
 
 /// Converts a Unix timestamp in seconds to a UTC `YYYY-MM-DD` string without heavy dependencies.
@@ -362,6 +504,31 @@ mod tests {
     }
 
     #[test]
+    fn writes_dates_out_in_full_with_the_right_weekday() {
+        assert_eq!(long_date("2026-12-12"), "Saturday, 12 December 2026");
+        assert_eq!(long_date("2026-12-09"), "Wednesday, 9 December 2026");
+        assert_eq!(long_date("2024-02-29"), "Thursday, 29 February 2024");
+        assert_eq!(long_date("2000-01-01"), "Saturday, 1 January 2000");
+        assert_eq!(long_date("1970-01-01"), "Thursday, 1 January 1970");
+        assert_eq!(long_date("1969-12-31"), "Wednesday, 31 December 1969");
+    }
+
+    #[test]
+    fn leaves_invalid_dates_unchanged() {
+        assert_eq!(long_date("2025-02-29"), "2025-02-29");
+        assert_eq!(long_date("2026-13-01"), "2026-13-01");
+        assert_eq!(long_date("local"), "local");
+        assert_eq!(long_date(""), "");
+    }
+
+    #[test]
+    fn markets_have_readable_names_and_unknown_codes_fall_back() {
+        assert_eq!(BingMarket::from_code("en-in").to_string(), "India");
+        assert_eq!(BingMarket::from_code("xx-XX").0, "en-US");
+        assert!(BingMarket::all().iter().all(|m| m.place() != "Other"));
+    }
+
+    #[test]
     fn extracts_canonical_media_key_across_bing_markets() {
         let mk_entry = |url: &str| PhotoEntry {
             id: String::from("x"),
@@ -375,6 +542,7 @@ mod tests {
                 label: String::from("Bing"),
                 source_url: None,
             },
+            markets: Vec::new(),
         };
 
         let us = mk_entry(

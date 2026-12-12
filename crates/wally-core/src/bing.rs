@@ -129,6 +129,7 @@ impl BingParser {
                         label: String::from("Bing Daily Wallpaper (personal desktop use)"),
                         source_url,
                     },
+                    markets: vec![market.to_owned()],
                 }
             })
             .collect::<Vec<_>>();

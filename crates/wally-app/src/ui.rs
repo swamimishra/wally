@@ -16,7 +16,8 @@ use iced::{
     window,
 };
 use wally_core::{
-    CacheManifest, CachedPhoto, FitMode, PhotoSourceId, RotationInterval, Settings, ThemePreference,
+    BingMarket, CacheManifest, CachedPhoto, FitMode, PhotoSourceId, RotationInterval, Settings,
+    ThemePreference, long_date,
 };
 
 use crate::{
@@ -277,6 +278,10 @@ enum Message {
     ThemeSelected(ThemePreference),
     FitModeSelected(FitMode),
     RetentionSelected(usize),
+    SourceSelected(PhotoSourceId),
+    MarketSelected(BingMarket),
+    ToggleFillAllSources(bool),
+    NasaKeyChanged(String),
     RotationSelected(RotationInterval),
     RotationTick,
     ToggleLockScreen(bool),
@@ -332,7 +337,7 @@ impl WallyApp {
                 recovered_files.join(" and ")
             )
         } else if manifest.items.is_empty() {
-            String::from("Click Refresh to download global Bing wallpapers.")
+            String::from("Click Refresh to download today's wallpapers.")
         } else {
             String::new()
         };
@@ -348,8 +353,8 @@ impl WallyApp {
         let mut app = Self {
             storage,
             settings,
+            selected_idx: active_index(&manifest),
             manifest,
-            selected_idx: 0,
             active_panel: ActivePanel::Home,
             library_tab: LibraryTab::Themes,
             feedback_category: FeedbackCategory::Bug,
@@ -549,7 +554,7 @@ impl WallyApp {
             Message::TriggerUpdate => {
                 if !self.updating {
                     self.updating = true;
-                    self.status = String::from("Fetching global Bing wallpapers (15 days)...");
+                    self.status = String::from("Fetching new wallpapers...");
                     return Task::perform(
                         async { updater::run_update(false, true).map_err(|err| err.to_string()) },
                         Message::UpdateFinished,
@@ -563,8 +568,8 @@ impl WallyApp {
                         if let Some(storage) = &self.storage
                             && let Ok(manifest) = storage.load_manifest()
                         {
+                            self.selected_idx = active_index(&manifest);
                             self.manifest = manifest;
-                            self.selected_idx = 0;
                             self.image_cache.clear();
                             self.warm_visible_handles();
                         }
@@ -585,10 +590,34 @@ impl WallyApp {
                 self.persist_settings();
                 self.status = format!("Fit mode set to {}.", fit.label());
             }
-            Message::RetentionSelected(days) => {
-                self.settings.retention_days = days;
+            Message::RetentionSelected(count) => {
+                self.settings.retention_days = count;
                 self.persist_settings();
-                self.status = format!("Retention set to {days} days.");
+                self.status = format!("Library keeps up to {count} photos.");
+            }
+            Message::SourceSelected(source) => {
+                self.settings.source = source;
+                self.persist_settings();
+                self.status =
+                    format!("Wallpapers now come from {source}. Click Refresh to update.");
+            }
+            Message::MarketSelected(market) => {
+                self.settings.region = market.0.to_owned();
+                self.persist_settings();
+                self.status = format!("Default Bing market set to {}.", market.place());
+            }
+            Message::ToggleFillAllSources(enabled) => {
+                self.settings.fill_library_from_all_sources = enabled;
+                self.persist_settings();
+                self.status = if enabled {
+                    String::from("The library will collect photos from every source.")
+                } else {
+                    String::from("The library will collect photos from your default source only.")
+                };
+            }
+            Message::NasaKeyChanged(key) => {
+                self.settings.nasa_api_key = key.trim().to_owned();
+                self.persist_settings();
             }
             Message::ToggleLockScreen(enabled) => {
                 self.settings.set_lock_screen = enabled;
@@ -631,15 +660,7 @@ impl WallyApp {
                         &self.settings,
                     ) {
                         Ok(Some(msg)) => {
-                            if let Some(active) = &self.manifest.active_id
-                                && let Some(pos) = self
-                                    .manifest
-                                    .items
-                                    .iter()
-                                    .position(|i| &i.entry.id == active)
-                            {
-                                self.selected_idx = pos;
-                            }
+                            self.selected_idx = active_index(&self.manifest);
                             self.warm_visible_handles();
                             self.status = msg;
                         }
@@ -904,9 +925,12 @@ impl WallyApp {
         let header = row![
             column![
                 text(greeting).size(19).color(p.text),
-                text("Global Bing archive · Keeps up to 90 days locally")
-                    .size(11)
-                    .color(p.muted),
+                text(format!(
+                    "Keeps up to {} photos on this computer",
+                    self.settings.retention_days
+                ))
+                .size(11)
+                .color(p.muted),
             ]
             .spacing(2),
             container(row![].width(Length::Fill)).width(Length::Fill),
@@ -963,8 +987,11 @@ impl WallyApp {
                     img_view,
                     text(&item.entry.title).size(16).color(p.text),
                     text(format!(
-                        "{} · {}{}",
-                        item.entry.date, item.entry.credit, status_tag
+                        "{} · {} · {}{}",
+                        long_date(&item.entry.date),
+                        item.entry.source,
+                        item.entry.credit,
+                        status_tag
                     ))
                     .size(11)
                     .color(p.muted),
@@ -1014,7 +1041,7 @@ impl WallyApp {
                 18,
                 column![
                     text("Ready for your wallpapers").size(16).color(p.text),
-                    text("Click Refresh above to fetch Bing's 15-day global photos.")
+                    text("Click Refresh above to fetch today's photos from every Bing market, Wikimedia Commons and NASA.")
                         .size(12)
                         .color(p.muted),
                 ]
@@ -1123,7 +1150,7 @@ impl WallyApp {
                 18,
                 column![
                     text(match self.library_tab {
-                        LibraryTab::Themes => "No Bing themes cached yet",
+                        LibraryTab::Themes => "No photos downloaded yet",
                         LibraryTab::Favorites => "No favorites yet",
                         LibraryTab::Collections => "Your collection is empty",
                     })
@@ -1169,7 +1196,8 @@ impl WallyApp {
                     text(&selected.entry.title).size(13).color(p.text),
                     text(format!(
                         "{} · {}",
-                        selected.entry.date, selected.entry.credit
+                        long_date(&selected.entry.date),
+                        selected.entry.credit
                     ))
                     .size(11)
                     .color(p.muted),
@@ -1233,7 +1261,7 @@ impl WallyApp {
                             .border_radius(6.0)
                             .into()
                     } else {
-                        container(text(&item.entry.date).size(10).color(p.muted))
+                        container(text(long_date(&item.entry.date)).size(10).color(p.muted))
                             .width(Length::Fixed(tile_width))
                             .height(Length::Fixed(tile_height))
                             .align_x(Alignment::Center)
@@ -1266,9 +1294,81 @@ impl WallyApp {
             format!("{SCHEDULER_NAME}: Off")
         };
 
+        let primary = match self.settings.source {
+            PhotoSourceId::Local => PhotoSourceId::Bing,
+            other => other,
+        };
+        let fill_hint = match primary {
+            PhotoSourceId::WikimediaPotd => {
+                "Also add Bing (all markets) and NASA Astronomy photos to the library"
+            }
+            PhotoSourceId::NasaApod => {
+                "Also add Bing (all markets) and Wikimedia Commons photos to the library"
+            }
+            _ => "Also add Wikimedia Commons and NASA Astronomy photos to the library",
+        };
+        let uses_nasa =
+            primary == PhotoSourceId::NasaApod || self.settings.fill_library_from_all_sources;
+        let nasa_key: Element<'_, Message> = if uses_nasa {
+            card_box(
+                p,
+                10.0,
+                10,
+                column![
+                    text("NASA API key (optional)").size(13).color(p.text),
+                    text("Empty uses NASA's shared demo key. A free personal key from api.nasa.gov allows more requests.")
+                        .size(11)
+                        .color(p.muted),
+                    text_input("DEMO_KEY", &self.settings.nasa_api_key)
+                        .on_input(Message::NasaKeyChanged)
+                        .size(12)
+                        .padding(6),
+                ]
+                .spacing(4)
+                .into(),
+            )
+        } else {
+            column![].into()
+        };
+
         scrollable(
             column![
                 text("Settings").size(19).color(p.text),
+                text("Photos").size(13).color(p.muted),
+                setting_picker_card(
+                    p,
+                    "Wallpaper source",
+                    "Where your daily wallpaper comes from",
+                    pick_list(
+                        PhotoSourceId::ONLINE.as_slice(),
+                        Some(primary),
+                        Message::SourceSelected
+                    )
+                    .text_size(12)
+                    .width(Length::Fixed(150.0))
+                    .into(),
+                ),
+                setting_picker_card(
+                    p,
+                    "Default Bing market",
+                    "Every market's photos go in the library; this one's becomes your wallpaper",
+                    pick_list(
+                        BingMarket::all(),
+                        Some(BingMarket::from_code(&self.settings.region)),
+                        Message::MarketSelected
+                    )
+                    .text_size(12)
+                    .width(Length::Fixed(150.0))
+                    .into(),
+                ),
+                setting_toggle_card(
+                    p,
+                    "Fill library from every source",
+                    fill_hint,
+                    self.settings.fill_library_from_all_sources,
+                    Message::ToggleFillAllSources,
+                ),
+                nasa_key,
                 text("Appearance").size(13).color(p.muted),
                 setting_picker_card(
                     p,
@@ -1287,7 +1387,7 @@ impl WallyApp {
                 setting_toggle_card(
                     p,
                     "Daily wallpaper refresh",
-                    "Automatically fetch unique global Bing photos",
+                    "Automatically fetch new photos every day",
                     self.settings.start_at_logon,
                     Message::ToggleStartAtLogon,
                 ),
@@ -1334,8 +1434,8 @@ impl WallyApp {
                 ),
                 setting_picker_card(
                     p,
-                    "History retention (days)",
-                    "90-day wallpapers stored on your system · Favorites never prune",
+                    "Photos to keep",
+                    "Oldest photos are removed first (about 1 to 4 MB each) · Favorites are never removed",
                     pick_list(
                         retentions,
                         Some(self.settings.retention_days),
@@ -1435,7 +1535,7 @@ impl WallyApp {
                 12,
                 column![
                     text("Lightweight Global Wallpapers").size(13).color(p.text),
-                    text("Collects unique global Bing photos across 15 days and keeps a 90-day wallpaper archive stored on your system.")
+                    text("Collects free daily photos from every Bing market, Wikimedia Commons and NASA, and keeps your library on your own computer.")
                         .size(11)
                         .color(p.muted),
                 ]
@@ -1867,11 +1967,59 @@ fn rotation_tick_stream() -> impl iced::futures::Stream<Item = ()> {
     })
 }
 
+/// Position of the photo that is the desktop wallpaper, so the home card shows it (with every
+/// market in the library, the newest photo is often another country's). Falls back to the
+/// newest photo.
+fn active_index(manifest: &CacheManifest) -> usize {
+    manifest
+        .active_id
+        .as_deref()
+        .and_then(|active| {
+            manifest
+                .items
+                .iter()
+                .position(|item| item.entry.id == active)
+        })
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn home_card_opens_on_the_current_wallpaper() {
+        let photo = |id: &str| CachedPhoto {
+            entry: wally_core::PhotoEntry {
+                id: id.to_owned(),
+                date: String::from("2026-12-12"),
+                source: PhotoSourceId::Bing,
+                title: String::new(),
+                location: None,
+                credit: String::new(),
+                image_url: format!("https://www.bing.com/th?id=OHR.{id}.jpg"),
+                license: wally_core::PhotoLicense {
+                    label: String::from("test"),
+                    source_url: None,
+                },
+                markets: Vec::new(),
+            },
+            full_path: format!("{id}.jpg"),
+            preview_path: None,
+            thumb_path: None,
+        };
+        let mut manifest = CacheManifest {
+            items: vec![photo("ja"), photo("us"), photo("de")],
+            ..CacheManifest::default()
+        };
+        assert_eq!(active_index(&manifest), 0);
+        manifest.active_id = Some(String::from("us"));
+        assert_eq!(active_index(&manifest), 1);
+        manifest.active_id = Some(String::from("gone"));
+        assert_eq!(active_index(&manifest), 0);
+    }
 
     #[test]
     fn bounded_handle_cache_evicts_oldest_entries_at_capacity() {

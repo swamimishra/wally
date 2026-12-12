@@ -341,6 +341,7 @@ mod tests {
                     label: String::from("Test"),
                     source_url: None,
                 },
+                markets: Vec::new(),
             },
             full_path: format!("cache/full/{id}.jpg"),
             preview_path: Some(format!("cache/preview/{id}.jpg")),
