@@ -58,6 +58,15 @@ pub struct PrunePlan {
     pub files_to_delete: Vec<String>,
 }
 
+/// How periodic rotation picks the next wallpaper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RotationChoice {
+    /// Only rotate through favorite photos.
+    pub favorites_only: bool,
+    /// Random seed for shuffled rotation; `None` keeps library order.
+    pub shuffle_seed: Option<u64>,
+}
+
 impl CacheManifest {
     /// Returns `true` if `id` is marked as a user favorite.
     #[must_use]
@@ -181,18 +190,46 @@ impl CacheManifest {
         now_epoch_secs.saturating_sub(last) >= interval_secs
     }
 
-    /// Returns the next cached wallpaper ID to apply during periodic rotation.
+    /// Returns the next cached wallpaper ID to apply during periodic rotation, cycling through
+    /// the whole library in order.
     #[must_use]
     pub fn next_rotation_photo_id(&self) -> Option<String> {
-        if self.items.is_empty() {
-            return None;
+        self.next_rotation_photo_id_with(RotationChoice::default())
+    }
+
+    /// Returns the next cached wallpaper ID for periodic rotation.
+    ///
+    /// With `favorites_only`, only favorite photos are used. With `shuffle_seed`, the next photo
+    /// is picked at random (never the current wallpaper) instead of the next one in order.
+    /// Returns `None` when there is nothing to rotate to, for example no favorites yet or only
+    /// the current wallpaper.
+    #[must_use]
+    pub fn next_rotation_photo_id_with(&self, choice: RotationChoice) -> Option<String> {
+        let pool: Vec<&str> = self
+            .items
+            .iter()
+            .map(|item| item.entry.id.as_str())
+            .filter(|id| !choice.favorites_only || self.is_favorite(id))
+            .collect();
+        let active = self.active_id.as_deref();
+        if let Some(seed) = choice.shuffle_seed {
+            let others: Vec<&str> = pool
+                .iter()
+                .copied()
+                .filter(|id| Some(*id) != active)
+                .collect();
+            if others.is_empty() {
+                return None;
+            }
+            let pick = usize::try_from(seed % others.len() as u64).unwrap_or(0);
+            return Some(others[pick].to_owned());
         }
-        let next_idx = self
-            .active_id
-            .as_deref()
-            .and_then(|active| self.items.iter().position(|item| item.entry.id == active))
-            .map_or(0, |idx| (idx + 1) % self.items.len());
-        self.items.get(next_idx).map(|item| item.entry.id.clone())
+        let next = active
+            .and_then(|active| pool.iter().position(|id| *id == active))
+            .map_or(0, |idx| (idx + 1) % pool.len().max(1));
+        pool.get(next)
+            .filter(|id| Some(**id) != active)
+            .map(|id| (*id).to_owned())
     }
 
     /// Returns the currently active photo record, if present in the cache.
@@ -483,6 +520,54 @@ mod tests {
 
         let ids: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
         assert_eq!(ids, vec!["new-1", "fav-1", "local-1"]);
+    }
+
+    #[test]
+    fn rotation_can_use_only_favorites_and_shuffle() {
+        let mut manifest = CacheManifest::default();
+        for (id, date) in [
+            ("p-1", "2026-12-01"),
+            ("p-2", "2026-12-02"),
+            ("p-3", "2026-12-03"),
+        ] {
+            manifest.upsert(sample_cached(id, date));
+        }
+        let favorites = RotationChoice {
+            favorites_only: true,
+            shuffle_seed: None,
+        };
+        // No favorites yet: nothing to rotate to.
+        assert_eq!(manifest.next_rotation_photo_id_with(favorites), None);
+
+        manifest.toggle_favorite("p-1");
+        manifest.active_id = Some(String::from("p-1"));
+        // The only favorite is already the wallpaper.
+        assert_eq!(manifest.next_rotation_photo_id_with(favorites), None);
+
+        manifest.toggle_favorite("p-3");
+        assert_eq!(
+            manifest.next_rotation_photo_id_with(favorites).as_deref(),
+            Some("p-3")
+        );
+        manifest.active_id = Some(String::from("p-3"));
+        assert_eq!(
+            manifest.next_rotation_photo_id_with(favorites).as_deref(),
+            Some("p-1")
+        );
+
+        // Shuffle never repeats the current wallpaper and stays among favorites.
+        for seed in 0..20 {
+            let next = manifest.next_rotation_photo_id_with(RotationChoice {
+                favorites_only: true,
+                shuffle_seed: Some(seed),
+            });
+            assert_eq!(next.as_deref(), Some("p-1"));
+            let any = manifest.next_rotation_photo_id_with(RotationChoice {
+                favorites_only: false,
+                shuffle_seed: Some(seed),
+            });
+            assert!(matches!(any.as_deref(), Some("p-1" | "p-2")));
+        }
     }
 
     #[test]
