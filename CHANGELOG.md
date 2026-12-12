@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **New version notice:** once a day, Wally asks GitHub whether a newer version is out and, if so, shows a small notice on the Home screen with a **Get it** button that opens the release page. **Not now** hides it until an even newer version comes out. Wally never installs anything by itself, sends nothing about you, and you can turn the check off in Settings → **Tell me about new versions**.
 - **Blurred background fit:** a new **Blurred background** fit mode shows the whole photo, sharp, on a blurred and slightly darker copy of itself that fills the screen. Tall NASA and Wikimedia photos no longer get cropped or framed by black bars. Photos that already have the screen's shape are set as they are.
+- **Pause wallpaper changes:** keep the wallpaper you have for as long as you like, from Settings or the tray menu. New photos still go to your library, and you can still set any photo by hand. Home shows that changes are paused, with a **Resume** button.
+- **Hide a photo:** press **Hide** on Home or in the Library and that photo never comes back, from any Bing country. If it was your wallpaper, the newest photo in your library takes its place. Hidden photos are listed in the Library's new **Hidden** tab, where **Unhide** brings one back.
 
 ## [0.5.3] - 2026-12-12
 

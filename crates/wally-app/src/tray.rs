@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use iced::futures::{Stream, channel::mpsc};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem},
 };
 
 use crate::{i18n::tr, icon};
@@ -21,6 +21,8 @@ pub enum TrayAction {
     NextWallpaper,
     /// Open the web page about the photo on the desktop now.
     AboutPhoto,
+    /// Pause or resume wallpaper changes (the menu shows a check mark while paused).
+    TogglePause,
     /// Terminate the application cleanly.
     Quit,
 }
@@ -31,6 +33,7 @@ struct TrayMenuIds {
     update: MenuId,
     next: MenuId,
     about: MenuId,
+    pause: MenuId,
     quit: MenuId,
 }
 
@@ -41,13 +44,27 @@ static HANDLERS_INSTALLED: OnceLock<()> = OnceLock::new();
 /// Owns the optional Windows/desktop [`TrayIcon`] while tray mode is enabled.
 pub struct TrayController {
     tray_icon: Option<TrayIcon>,
+    pause_item: Option<CheckMenuItem>,
+    paused: bool,
 }
 
 impl TrayController {
     /// Creates an inactive tray controller (`0 MB` idle mode default).
     #[must_use]
     pub const fn new() -> Self {
-        Self { tray_icon: None }
+        Self {
+            tray_icon: None,
+            pause_item: None,
+            paused: false,
+        }
+    }
+
+    /// Shows whether wallpaper changes are paused, with a check mark on the menu item.
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        if let Some(item) = &self.pause_item {
+            item.set_checked(paused);
+        }
     }
 
     /// Ensures the OS tray icon matches `enabled`.
@@ -56,6 +73,7 @@ impl TrayController {
     pub fn set_enabled(&mut self, enabled: bool) -> Result<(), String> {
         if !enabled {
             self.tray_icon = None;
+            self.pause_item = None;
             return Ok(());
         }
         if self.tray_icon.is_some() {
@@ -68,6 +86,7 @@ impl TrayController {
         let update_item = MenuItem::new(tr("tray.update"), true, None);
         let next_item = MenuItem::new(tr("tray.next"), true, None);
         let about_item = MenuItem::new(tr("tray.about"), true, None);
+        let pause_item = CheckMenuItem::new(tr("tray.pause"), true, self.paused, None);
         let quit_item = MenuItem::new(tr("tray.quit"), true, None);
 
         let ids = TrayMenuIds {
@@ -75,6 +94,7 @@ impl TrayController {
             update: update_item.id().clone(),
             next: next_item.id().clone(),
             about: about_item.id().clone(),
+            pause: pause_item.id().clone(),
             quit: quit_item.id().clone(),
         };
         if let Ok(mut guard) = ACTIVE_MENU_IDS.get_or_init(|| Mutex::new(None)).lock() {
@@ -87,6 +107,8 @@ impl TrayController {
             &update_item,
             &next_item,
             &about_item,
+            &PredefinedMenuItem::separator(),
+            &pause_item,
             &PredefinedMenuItem::separator(),
             &quit_item,
         ])
@@ -102,12 +124,14 @@ impl TrayController {
             .map_err(|err| format!("failed to create tray icon: {err}"))?;
 
         self.tray_icon = Some(tray);
+        self.pause_item = Some(pause_item);
         Ok(())
     }
 
     /// Immediately removes the tray icon from the taskbar before process exit.
     pub fn shutdown(&mut self) {
         self.tray_icon = None;
+        self.pause_item = None;
     }
 }
 
@@ -145,6 +169,8 @@ fn ensure_event_handlers_installed() {
                             Some(TrayAction::NextWallpaper)
                         } else if event.id == ids.about {
                             Some(TrayAction::AboutPhoto)
+                        } else if event.id == ids.pause {
+                            Some(TrayAction::TogglePause)
                         } else if event.id == ids.quit {
                             Some(TrayAction::Quit)
                         } else {

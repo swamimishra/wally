@@ -532,7 +532,7 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
             manifest.should_skip_update_for_scope(now_secs, &today_iso, force, &scope)
     {
         let rot_hours = settings.rotation_interval.hours();
-        if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
+        if !settings.pause_changes && rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
             return rotate_next_wallpaper(&storage, &mut manifest, &settings);
         }
         return Ok(Some(trf("update.skipped", &[&reason])));
@@ -552,7 +552,10 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
         if !dry_run {
             manifest.record_attempt_failure(now_secs);
             let rot_hours = settings.rotation_interval.hours();
-            if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
+            if !settings.pause_changes
+                && rot_hours > 0
+                && manifest.should_rotate(now_secs, rot_hours)
+            {
                 let _ = storage.save_manifest(&manifest);
                 return rotate_next_wallpaper(&storage, &mut manifest, &settings);
             }
@@ -561,7 +564,18 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
         return Err(UpdateError::Core(CoreError::Transport(reason)));
     }
 
-    let candidates = wallpaper_candidates(&outcome.entries, &settings);
+    // Photos the user hid are never downloaded or set again.
+    let candidates: Vec<&PhotoEntry> = wallpaper_candidates(&outcome.entries, &settings)
+        .into_iter()
+        .filter(|entry| !manifest.is_hidden(entry))
+        .collect();
+    if candidates.is_empty() {
+        if !dry_run {
+            manifest.record_attempt_success(now_secs, &today_iso);
+            storage.save_manifest(&manifest)?;
+        }
+        return Ok(Some(tr("update.only_hidden").to_owned()));
+    }
 
     if dry_run {
         let pick = candidates[0];
@@ -587,7 +601,13 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
 
     // Download the likely wallpaper first, then the newest of the rest, and only as many as
     // the library keeps, so nothing is downloaded just to be pruned straight away.
-    let to_cache = photos_to_download(candidates[0], &outcome.entries, settings.retention_days);
+    let shown: Vec<PhotoEntry> = outcome
+        .entries
+        .iter()
+        .filter(|e| !manifest.is_hidden(e))
+        .cloned()
+        .collect();
+    let to_cache = photos_to_download(candidates[0], &shown, settings.retention_days);
 
     let agent = http.agent.clone();
     let deadline = Instant::now() + DOWNLOAD_BUDGET;
@@ -616,8 +636,13 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
     // on straight away rather than wait out the same-day debounce.
     manifest.record_fetch_scope((report.deferred == 0).then_some(scope.as_str()));
 
-    let mut applied_msg = tr("update.updated").to_owned();
+    let mut applied_msg = if settings.pause_changes {
+        tr("update.updated_paused").to_owned()
+    } else {
+        tr("update.updated").to_owned()
+    };
     if manifest.should_auto_apply()
+        && !settings.pause_changes
         && let Some(chosen) = manifest
             .items
             .iter()
@@ -684,6 +709,56 @@ pub fn rotate_next_wallpaper(
     };
     let msg = apply_cached_photo(storage, manifest, settings, &next_id)?;
     Ok(Some(msg))
+}
+
+/// Hides a photo so it never comes back, and saves the library. Its files stay, so it can be
+/// unhidden. When it was the wallpaper, the newest photo left in the library is set instead.
+///
+/// # Errors
+/// Returns [`UpdateError`] if setting the next wallpaper or saving `metadata.json` fails.
+pub fn hide_photo(
+    storage: &AppStorage,
+    manifest: &mut CacheManifest,
+    settings: &Settings,
+    id: &str,
+) -> Result<String, UpdateError> {
+    let title = manifest
+        .items
+        .iter()
+        .find(|item| item.entry.id == id)
+        .map(|item| item.entry.title.clone())
+        .unwrap_or_default();
+    let was_active = manifest.active_id.as_deref() == Some(id);
+    if !manifest.hide(id) {
+        return Ok(String::new());
+    }
+    storage.save_manifest(manifest)?;
+    let mut msg = trf("status.hidden", &[&title]);
+    if was_active && let Some(next) = manifest.items.first().map(|i| i.entry.id.clone()) {
+        msg = msg + " " + &apply_cached_photo(storage, manifest, settings, &next)?;
+    }
+    Ok(msg)
+}
+
+/// Brings a hidden photo back into the library and saves it.
+///
+/// # Errors
+/// Returns [`UpdateError`] if saving `metadata.json` fails.
+pub fn unhide_photo(
+    storage: &AppStorage,
+    manifest: &mut CacheManifest,
+    id: &str,
+) -> Result<String, UpdateError> {
+    let title = manifest
+        .hidden
+        .iter()
+        .find(|item| item.entry.id == id)
+        .map(|item| item.entry.title.clone())
+        .unwrap_or_default();
+    if manifest.unhide(id) {
+        storage.save_manifest(manifest)?;
+    }
+    Ok(trf("status.unhidden", &[&title]))
 }
 
 /// Queries whether enough time has elapsed to rotate offline, and rotates if due.
@@ -931,6 +1006,9 @@ fn cache_new_entries(
     let mut report = CacheReport::default();
     let mut changed_existing = false;
     for entry in entries {
+        if manifest.is_hidden(entry) {
+            continue;
+        }
         if let Some(existing) = manifest
             .items
             .iter_mut()
@@ -1515,5 +1593,41 @@ mod tests {
             merge_unique_pages(Vec::new()).is_err(),
             "no sources means no photos"
         );
+    }
+
+    #[test]
+    fn hidden_photos_are_never_downloaded_again_and_can_be_unhidden() {
+        let (storage, root) = temp_storage("hide");
+        let mut manifest = CacheManifest::default();
+        let good = jpeg_bytes();
+        let fetch = |_: &str| Ok(good.clone());
+        let first = vec![
+            bing_entry("2026-12-08", "Penguins", "en-US", "Penguins"),
+            bing_entry("2026-12-07", "Valley", "en-US", "Valley"),
+        ];
+        cache_new_entries(&storage, &mut manifest, &first, None, &fetch);
+        manifest.active_id = Some(manifest.items[0].entry.id.clone());
+        let settings = Settings::default();
+        let valley = manifest.items[1].entry.id.clone();
+
+        let msg = hide_photo(&storage, &mut manifest, &settings, &valley).expect("hide");
+        assert!(msg.contains("Valley"), "{msg}");
+        assert_eq!(manifest.items.len(), 1);
+        assert_eq!(storage.load_manifest().expect("saved").hidden.len(), 1);
+        // The files stay, so the photo can come back.
+        assert!(storage.resolve(&manifest.hidden[0].full_path).exists());
+
+        // The same photo shown again in another market is skipped, not downloaded.
+        let again = vec![bing_entry("2026-12-07", "Valley", "en-GB", "Valley")];
+        let report = cache_new_entries(&storage, &mut manifest, &again, None, &|_: &str| {
+            Err(transport("must not download"))
+        });
+        assert_eq!((report.added, report.failures.len()), (0, 0));
+        assert_eq!(manifest.items.len(), 1);
+
+        unhide_photo(&storage, &mut manifest, &valley).expect("unhide");
+        assert_eq!(manifest.items.len(), 2);
+        assert!(storage.load_manifest().expect("saved").hidden.is_empty());
+        let _ = fs::remove_dir_all(root);
     }
 }

@@ -53,6 +53,10 @@ pub struct CacheManifest {
     pub favorite_ids: Vec<String>,
     /// Cached daily photo records ordered newest-first.
     pub items: Vec<CachedPhoto>,
+    /// Photos the user hid, newest hidden first. They are kept here, with their files, so they
+    /// can be unhidden, and so the same photo is never downloaded or shown again. Nothing that
+    /// walks [`Self::items`] (rotation, Home, Library, pruning) sees them.
+    pub hidden: Vec<CachedPhoto>,
 }
 
 /// Result of planning a cache retention prune.
@@ -277,6 +281,70 @@ impl CacheManifest {
         pool.get(next)
             .filter(|id| Some(**id) != active)
             .map(|id| (*id).to_owned())
+    }
+
+    /// Returns `true` when the user hid this photo (in any Bing market).
+    #[must_use]
+    pub fn is_hidden(&self, entry: &PhotoEntry) -> bool {
+        let key = entry.canonical_media_key();
+        self.hidden
+            .iter()
+            .any(|item| item.entry.canonical_media_key() == key)
+    }
+
+    /// Hides the photo `id` so it never comes back: it leaves the library, favorites and any
+    /// pin, and future updates skip it. Copies of the same photo from other Bing markets are
+    /// hidden with it. Returns `false` when `id` isn't in the library.
+    ///
+    /// When the hidden photo was the wallpaper, [`Self::active_id`] is cleared; the caller
+    /// picks the next wallpaper.
+    pub fn hide(&mut self, id: &str) -> bool {
+        let Some(key) = self
+            .items
+            .iter()
+            .find(|item| item.entry.id == id)
+            .map(|item| item.entry.canonical_media_key())
+        else {
+            return false;
+        };
+        let (gone, kept): (Vec<CachedPhoto>, Vec<CachedPhoto>) = std::mem::take(&mut self.items)
+            .into_iter()
+            .partition(|item| item.entry.canonical_media_key() == key);
+        self.items = kept;
+        for item in gone.into_iter().rev() {
+            let item_id = item.entry.id.as_str();
+            self.favorite_ids.retain(|fav| fav != item_id);
+            if self.pinned_id.as_deref() == Some(item_id) {
+                self.pinned_id = None;
+                self.pin_state = PinState::Auto;
+            }
+            if self.active_id.as_deref() == Some(item_id) {
+                self.active_id = None;
+            }
+            self.hidden.insert(0, item);
+        }
+        true
+    }
+
+    /// Brings a hidden photo (and its copies from other markets) back into the library.
+    /// Returns `false` when `id` isn't hidden.
+    pub fn unhide(&mut self, id: &str) -> bool {
+        let Some(key) = self
+            .hidden
+            .iter()
+            .find(|item| item.entry.id == id)
+            .map(|item| item.entry.canonical_media_key())
+        else {
+            return false;
+        };
+        let (back, still): (Vec<CachedPhoto>, Vec<CachedPhoto>) = std::mem::take(&mut self.hidden)
+            .into_iter()
+            .partition(|item| item.entry.canonical_media_key() == key);
+        self.hidden = still;
+        for item in back {
+            self.upsert(item);
+        }
+        true
     }
 
     /// Returns the currently active photo record, if present in the cache.
@@ -820,5 +888,73 @@ mod tests {
         let old: CacheManifest = serde_json::from_str(r#"{"active_id":"x"}"#).expect("old file");
         assert_eq!(old.active_id.as_deref(), Some("x"));
         assert!(old.items.is_empty() && old.favorite_ids.is_empty());
+    }
+
+    #[test]
+    fn hidden_photos_leave_the_library_and_come_back_when_unhidden() {
+        let penguin = |id: &str, date: &str, market: &str| {
+            let mut item = sample_cached(id, date);
+            item.entry.image_url = format!(
+                "https://www.bing.com/th?id=OHR.EmperorAntarctica_{market}6872270978_1920x1080.jpg"
+            );
+            item
+        };
+        let mut manifest = CacheManifest::default();
+        manifest.upsert(sample_cached("c", "2026-12-03"));
+        manifest.upsert(penguin("b-us", "2026-12-02", "EN-US"));
+        manifest.upsert(penguin("b-in", "2026-12-01", "EN-IN"));
+        manifest.upsert(sample_cached("a", "2026-11-30"));
+        manifest.active_id = Some(String::from("b-us"));
+        manifest.pinned_id = Some(String::from("b-us"));
+        manifest.pin_state = PinState::Pinned;
+        manifest.favorite_ids = vec![String::from("b-in"), String::from("a")];
+
+        assert!(manifest.hide("b-us"));
+        // Both markets' copies of the penguin go, with their favorite, pin and wallpaper role.
+        let ids: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, vec!["c", "a"]);
+        assert_eq!(manifest.hidden.len(), 2);
+        assert_eq!(manifest.favorite_ids, vec![String::from("a")]);
+        assert_eq!(manifest.pin_state, PinState::Auto);
+        assert_eq!(manifest.pinned_id, None);
+        assert_eq!(manifest.active_id, None);
+        // Any copy of it, from any market, counts as hidden.
+        assert!(manifest.is_hidden(&penguin("b-jp", "2026-12-02", "JA-JP").entry));
+        assert!(!manifest.is_hidden(&sample_cached("c", "2026-12-03").entry));
+        // Rotation, lookups and pruning never see it.
+        assert_eq!(
+            manifest.find_by_canonical_key(&penguin("x", "2026-12-02", "EN-GB").entry),
+            None
+        );
+        assert!(
+            manifest
+                .plan_prune(1)
+                .files_to_delete
+                .iter()
+                .all(|f| !f.contains("b-"))
+        );
+        assert!(!manifest.hide("b-us"), "already hidden");
+        assert!(!manifest.hide("missing"));
+
+        assert!(manifest.unhide("b-in"));
+        let ids: Vec<&str> = manifest.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, vec!["c", "b-us", "b-in", "a"]);
+        assert!(manifest.hidden.is_empty());
+        assert!(!manifest.unhide("b-in"));
+    }
+
+    #[test]
+    fn rotation_skips_hidden_photos() {
+        let mut manifest = CacheManifest::default();
+        for (id, date) in [
+            ("c", "2026-12-03"),
+            ("b", "2026-12-02"),
+            ("a", "2026-12-01"),
+        ] {
+            manifest.upsert(sample_cached(id, date));
+        }
+        manifest.active_id = Some(String::from("c"));
+        manifest.hide("b");
+        assert_eq!(manifest.next_rotation_photo_id().as_deref(), Some("a"));
     }
 }
