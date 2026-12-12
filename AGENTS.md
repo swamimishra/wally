@@ -1,28 +1,95 @@
-# AGENTS.md — Agentic Software Engineering Guide for Wally
+# AGENTS.md: guide for contributors and AI coding agents
 
-This repository is engineered for safe, high-signal collaboration by both human contributors and AI coding agents (Antigravity / Gemini, Copilot, Cursor, etc.).
+This file is for anyone changing Wally's code, people and AI agents alike (Claude, Gemini / Antigravity, Copilot, Cursor and others). The plain-language overview for users is in [README.md](README.md), and what works today is in [FEATURES.md](FEATURES.md).
 
-## Core Invariants (Never Break These)
+## What Wally is
 
-1. **0 MB Idle RAM by Default:** When `settings.background_tray_mode == false`, `wally.exe --update` must exit immediately after updating and closing the UI window must terminate the process.
-2. **Offline-First UI Startup:** Never block GUI launch on network requests. Always paint from local `metadata.json` and pre-generated thumbnails (`cache/thumb/`, `cache/preview/`).
-3. **Hard Anti-Goals:** Never introduce ads, promotional wallpapers, telemetry without explicit opt-in, or browser/search engine modifications.
-4. **Budget Gates:**
-   - Release binary (`target/release/wally.exe`) must stay **< 10 MB**.
-   - Open-window RAM must stay bounded (use `BoundedHandleCache` and pre-resized thumbnails; never decode full 4K textures into the thumbnail strip).
-   - Cache pruning (`CacheManifest::plan_prune`) must **always protect `active_id` and `pinned_id`**.
-5. **Crate Boundaries:**
-   - `wally-core`: 100% OS-independent domain logic, traits, parsers, and state rules. Zero filesystem/network I/O in unit tests.
-   - `wally-platform`: OS adapters isolated behind traits (`WallpaperBackend`, `LockScreenSetter`, `TaskScheduler`, `SingleInstanceGuard`).
-   - `wally-app`: Binary entrypoint (`--update` CLI + `iced` UI + opt-in `tray-icon`).
+Wally is a daily wallpaper app for Windows, macOS and Linux, written in Rust. It downloads free photos (Bing in 15 markets, Wikimedia Commons Picture of the Day, NASA Astronomy Picture of the Day), keeps a local library, sets the wallpaper on every monitor, and exits. The desktop UI uses `iced` 0.14 with the `tiny-skia` renderer; there is no web view.
 
-## Mandatory Verification Before Every Commit / PR
+## Project layout
 
-```powershell
+```text
+crates/
+├── wally-core       # OS-independent rules: models, photo sources, parsers, cache and rotation
+├── wally-platform   # OS adapters behind traits (wallpaper, lock screen, scheduler, single instance)
+└── wally-app        # The single `wally` binary: CLI, iced UI, tray icon, updater
+installer/           # Inno Setup 6 script for the Windows installer (wally.iss)
+packaging/           # macOS and Linux packaging files (app bundle, .desktop file)
+assets/              # Logo (.png, .ico)
+docs/                # ARCHITECTURE.md, DESIGN.md, MACOS_LINUX.md, screenshots/
+.github/workflows/   # ci.yml, release.yml, screenshots.yml
+```
+
+## Where features live
+
+| Feature | Code |
+| :--- | :--- |
+| Shared types and settings (`Settings`, `FitMode`, `RotationInterval`, `BingMarket`, `long_date`) | `crates/wally-core/src/model.rs` |
+| `PhotoSource` trait | `crates/wally-core/src/source.rs` |
+| Bing feed and parser | `crates/wally-core/src/bing.rs` |
+| Wikimedia Commons Picture of the Day | `crates/wally-core/src/wikimedia.rs` |
+| NASA Astronomy Picture of the Day | `crates/wally-core/src/apod.rs` |
+| Library manifest, pruning, rotation order (`CacheManifest`) | `crates/wally-core/src/cache.rs` |
+| Platform traits (`WallpaperBackend`, `LockScreenSetter`, `TaskScheduler`, `SingleInstanceGuard`, `WakeSignal`) | `crates/wally-platform/src/lib.rs` |
+| Windows wallpaper, lock screen, Task Scheduler | `crates/wally-platform/src/windows.rs` |
+| macOS (System Events, launchd) | `crates/wally-platform/src/macos.rs` |
+| Linux desktops and systemd user timer | `crates/wally-platform/src/linux.rs`, `unix.rs`, `templates.rs` |
+| Command-line flags and entry point | `crates/wally-app/src/main.rs` |
+| Download, apply and rotate (`run_update`, `rotate_next_wallpaper`) | `crates/wally-app/src/updater.rs` |
+| Desktop UI screens, messages, `BoundedHandleCache` | `crates/wally-app/src/ui.rs` |
+| Tray icon and menu | `crates/wally-app/src/tray.rs` |
+| `settings.json` and `metadata.json` on disk (atomic writes, repair of corrupt files) | `crates/wally-app/src/storage.rs` |
+
+User data lives in the per-user local data folder from the `directories` crate (`ProjectDirs::from("", "", "wally")`), for example `%LOCALAPPDATA%\wally\data` on Windows.
+
+## Rules that must not break
+
+1. **0 MB idle by default.** When `settings.background_tray_mode` is `false`, `wally --update` exits as soon as it finishes, and closing the window ends the process.
+2. **Offline-first startup.** The UI never waits on the network. It paints from `metadata.json` and the pre-sized thumbnails in `cache/thumb/` and `cache/preview/`.
+3. **No ads, no telemetry, no browser or search changes.** Feedback only opens a pre-filled GitHub issue or copies diagnostics.
+4. **Size and memory budgets.** The Windows release `wally.exe` and the installer each stay under 10 MB (checked in CI). Image handles stay bounded with `BoundedHandleCache`; never decode full-size photos for the thumbnail strip.
+5. **Pruning protects photos.** `CacheManifest::plan_prune` always keeps the active photo, the pinned photo, favourites and My collections.
+6. **Crate boundaries.** `wally-core` does no file or network I/O in unit tests. OS-specific code goes in `wally-platform` behind a trait. `wally-app` wires them together.
+7. **Credit every photo.** Keep each photo's author, licence and source page.
+
+## Build and test
+
+Rust 1.89 or newer (`rust-version` in `Cargo.toml`). Run these before every commit or pull request:
+
+```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --release -p wally-app
+cargo run -p wally-app -- --update --dry-run   # fetches photo info only, changes nothing
 ```
 
-Verify that `target/release/wally.exe` remains under `10 MB` and that `cargo run -p wally-app -- --update --dry-run` succeeds cleanly.
+On Linux, install `libssl-dev` and `pkg-config` first (`sudo apt-get install -y libssl-dev pkg-config`). The Windows installer needs Inno Setup 6: `iscc /DAppVersion=<version> installer/wally.iss`.
+
+## Command-line flags
+
+| Flag | What it does |
+| :--- | :--- |
+| *(none)* | Opens the desktop app |
+| `--update` | Downloads new photos, sets the wallpaper, exits |
+| `--force` | With `--update`, refreshes even if already checked today |
+| `--dry-run` | Prints photo info without downloading or changing the wallpaper |
+| `--install-task` / `--uninstall-task` | Turns daily background updates on or off (Task Scheduler, launchd or systemd) |
+| `--enable-tray <true\|false>` | Saves the tray preference |
+| `--minimized` | Starts hidden in the tray when tray mode is on |
+
+## Conventions
+
+- Commit messages and pull request titles say what changes for the user, in plain English.
+- Add `///` doc comments on public items and a short "why" comment on anything non-obvious.
+- Add or update unit tests when you change parsers, cache rules or rotation.
+- Check both the light and dark themes when you change `ui.rs`.
+- Update [FEATURES.md](FEATURES.md), [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md) in the same pull request as any change people can see.
+- `main` is protected: changes go in through pull requests, and the CI checks must pass before merging.
+
+## CI and releases
+
+- `ci.yml` runs format, Clippy and tests on Windows, macOS and Linux, a `cargo-deny` licence and advisory audit, CLI smoke tests, and the Windows installer build with the 10 MB budget check.
+- `screenshots.yml` takes real screenshots on all three systems and commits them to `docs/screenshots/`.
+- `release.yml` builds every download (Windows installer, `wally.exe` and zip; macOS `.dmg` and zip; Linux `.deb` and `.tar.gz`; `SHA256SUMS.txt`) and publishes a GitHub Release when a tag starting with `v` is pushed.
+- To release: bump the version in `Cargo.toml` (workspace), `Cargo.lock` and `installer/wally.iss`, add the version to `CHANGELOG.md`, merge to `main`, then create a release on GitHub with a new tag such as `v0.5.0` on `main`.
