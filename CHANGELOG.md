@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Shuffle your favorites:** with auto-rotate on, turn on **Rotate favorites only** to use just your favorite photos and **Shuffle** to pick the next one at random. Both work in the scheduled background run too.
+
 ## [0.5.0] - 2026-12-12
 
 The first published release since 0.3.2, so it also includes everything listed under 0.4.0.
