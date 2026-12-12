@@ -37,6 +37,7 @@ docs/                # ARCHITECTURE.md, DESIGN.md, MACOS_LINUX.md, screenshots/
 | Command-line flags and entry point | `crates/wally-app/src/main.rs` |
 | Download, apply and rotate (`run_update`, `rotate_next_wallpaper`) | `crates/wally-app/src/updater.rs` |
 | New version notice (`VersionCheck`, `Version`, GitHub release parser) | `crates/wally-core/src/release.rs`; the check itself is `check_for_new_version` in `crates/wally-app/src/updater.rs` |
+| Blurred background fit: draws the picture, keeps only the one in use in `cache/composed/` | `crates/wally-app/src/compose.rs`, layout maths in `crates/wally-core/src/layout.rs` |
 | Desktop UI screens, messages, `BoundedHandleCache` | `crates/wally-app/src/ui.rs` |
 | Tray icon and menu | `crates/wally-app/src/tray.rs` |
 | Translations (`tr`, `trf`, `long_date`, `Language`) and the language files | `crates/wally-app/src/i18n.rs`, `crates/wally-app/locales/*.json` |
@@ -80,7 +81,7 @@ On Linux, install `libssl-dev` and `pkg-config` first (`sudo apt-get install -y 
 | `--enable-tray <true\|false>` | Saves the tray preference |
 | `--minimized` | Starts hidden in the tray when tray mode is on |
 | `--set-wallpaper <FILE>` | Hidden, for testing: sets that picture as the wallpaper right away |
-| `--fit <MODE>` | With `--set-wallpaper`: Fill, Fit, Stretch, Tile, Center or Span |
+| `--fit <MODE>` | With `--set-wallpaper`: Fill, Fit, Blur, Stretch, Tile, Center or Span |
 | `--lock-screen` | With `--set-wallpaper`: also sets the lock screen |
 
 ## Conventions

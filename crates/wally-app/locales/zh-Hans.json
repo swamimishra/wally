@@ -202,5 +202,6 @@
   "settings.version_check": "有新版本时告诉我",
   "settings.version_check_hint": "每天向 GitHub 查询一次；不会发送任何关于你的信息",
   "status.version_check_on": "有新版本时 Wally 会告诉你",
-  "status.version_check_off": "Wally 不会检查新版本"
+  "status.version_check_off": "Wally 不会检查新版本",
+  "fit.blur": "模糊背景"
 }

@@ -45,7 +45,7 @@ flowchart LR
     SRC --> S5[NASA APOD ✅]
 
     W --> APPLY[Wallpaper]
-    APPLY --> A1[All monitors, 6 fit modes ✅]
+    APPLY --> A1[All monitors, 7 fit modes ✅]
     APPLY --> A2[Lock screen sync ✅]
     APPLY --> A3[Auto-rotate 1h to 12h ✅]
     APPLY --> A5[Shuffle favorites ✅]
@@ -101,7 +101,7 @@ flowchart LR
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
 | Set wallpaper on every monitor | ✅ | Windows `IDesktopWallpaper` (`wally-platform/src/windows.rs`). |
-| Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center, Span (`FitMode`) on Windows, macOS and most Linux desktops. On macOS, Tile shows the picture centered, because macOS has no tiling. |
+| Fit modes | ✅ | Fill, Fit, Blurred background, Stretch, Tile, Center, Span (`FitMode`) on Windows, macOS and most Linux desktops. Blurred background draws the whole photo on a blurred copy of itself at the size of the largest screen (`crates/wally-app/src/compose.rs`) and sets that picture with Fill, so it looks the same everywhere. On macOS, Tile shows the picture centered, because macOS has no tiling. |
 | Lock screen sync | ✅ | Optional. Windows WinRT `LockScreen` API (64-bit builds); GNOME, KDE Plasma and Cinnamon on Linux, or the wallpaper portal where the desktop offers it. macOS doesn't let apps set a separate lock screen picture. |
 | Auto-rotate through cached photos | ✅ | Daily, or every 1, 3, 6 or 12 hours via Task Scheduler repetition; works offline. |
 | Shuffle favorites | ✅ | With auto-rotate on, **Rotate favorites only** limits it to your favorites and **Shuffle** picks the next photo at random (never the current one). Needs at least two favorites. |

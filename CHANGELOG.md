@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **New version notice:** once a day, Wally asks GitHub whether a newer version is out and, if so, shows a small notice on the Home screen with a **Get it** button that opens the release page. **Not now** hides it until an even newer version comes out. Wally never installs anything by itself, sends nothing about you, and you can turn the check off in Settings → **Tell me about new versions**.
+- **Blurred background fit:** a new **Blurred background** fit mode shows the whole photo, sharp, on a blurred and slightly darker copy of itself that fills the screen. Tall NASA and Wikimedia photos no longer get cropped or framed by black bars. Photos that already have the screen's shape are set as they are.
 
 ### Changed
 - **Settings look like Windows 11:** dropdowns are light (dark in the dark theme) with a thin border, rounded corners and a small arrow, and their lists use a quiet grey highlight instead of bright blue. Switches that are off now show clearly, text boxes and the scrollbar match, and an open dropdown closes when you scroll so it no longer floats over the Settings title. The extra gap under some settings is gone.

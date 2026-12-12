@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod compose;
 mod i18n;
 mod icon;
 mod icons;
@@ -58,7 +59,7 @@ struct Cli {
     #[arg(long, value_name = "FILE", hide = true)]
     set_wallpaper: Option<std::path::PathBuf>,
 
-    /// Fit mode for `--set-wallpaper`: fill, fit, stretch, tile, center or span.
+    /// Fit mode for `--set-wallpaper`: fill, fit, blur, stretch, tile, center or span.
     #[arg(long, value_name = "MODE", hide = true, requires = "set_wallpaper")]
     fit: Option<String>,
 
@@ -144,7 +145,7 @@ fn set_wallpaper_command(file: &std::path::Path, fit: Option<&str>, lock_screen:
             Some(mode) => mode,
             None => {
                 eprintln!(
-                    "unknown fit mode {name:?}; use fill, fit, stretch, tile, center or span"
+                    "unknown fit mode {name:?}; use fill, fit, blur, stretch, tile, center or span"
                 );
                 return ExitCode::FAILURE;
             }
@@ -157,8 +158,12 @@ fn set_wallpaper_command(file: &std::path::Path, fit: Option<&str>, lock_screen:
             return ExitCode::FAILURE;
         }
     };
-    let result = wally_platform::default_wallpaper_backend()
-        .and_then(|backend| backend.set_wallpaper(&path, fit));
+    let result = wally_platform::default_wallpaper_backend().and_then(|backend| {
+        match storage::AppStorage::open_default() {
+            Ok(store) => compose::set_wallpaper(&store, backend.as_ref(), &path, "cli", fit),
+            Err(_) => backend.set_wallpaper(&path, fit),
+        }
+    });
     if let Err(err) = result {
         eprintln!("wallpaper not set: {err}");
         return ExitCode::FAILURE;

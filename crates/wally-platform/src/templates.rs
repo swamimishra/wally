@@ -127,7 +127,7 @@ pub(crate) fn file_uri(path: &str) -> String {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) const fn gnome_picture_option(fit: FitMode) -> &'static str {
     match fit {
-        FitMode::Fill => "zoom",
+        FitMode::Fill | FitMode::Blur => "zoom",
         FitMode::Fit => "scaled",
         FitMode::Stretch => "stretched",
         FitMode::Tile => "wallpaper",
@@ -144,7 +144,7 @@ pub(crate) const fn xfce_image_style(fit: FitMode) -> &'static str {
         FitMode::Tile => "2",
         FitMode::Stretch => "3",
         FitMode::Fit => "4",
-        FitMode::Fill => "5",
+        FitMode::Fill | FitMode::Blur => "5",
         FitMode::Span => "6",
     }
 }
@@ -153,7 +153,7 @@ pub(crate) const fn xfce_image_style(fit: FitMode) -> &'static str {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) const fn sway_mode(fit: FitMode) -> &'static str {
     match fit {
-        FitMode::Fill | FitMode::Span => "fill",
+        FitMode::Fill | FitMode::Span | FitMode::Blur => "fill",
         FitMode::Fit => "fit",
         FitMode::Stretch => "stretch",
         FitMode::Tile => "tile",
@@ -165,7 +165,7 @@ pub(crate) const fn sway_mode(fit: FitMode) -> &'static str {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) const fn feh_flag(fit: FitMode) -> &'static str {
     match fit {
-        FitMode::Fill | FitMode::Span => "--bg-fill",
+        FitMode::Fill | FitMode::Span | FitMode::Blur => "--bg-fill",
         FitMode::Fit => "--bg-max",
         FitMode::Stretch => "--bg-scale",
         FitMode::Tile => "--bg-tile",
@@ -350,7 +350,7 @@ pub(crate) const fn mac_scaling(fit: FitMode) -> (u8, bool) {
     // NSImageScaleAxesIndependently = 1, NSImageScaleNone = 2,
     // NSImageScaleProportionallyUpOrDown = 3.
     match fit {
-        FitMode::Fill | FitMode::Span => (3, true),
+        FitMode::Fill | FitMode::Span | FitMode::Blur => (3, true),
         FitMode::Fit => (3, false),
         FitMode::Stretch => (1, true),
         FitMode::Tile | FitMode::Center => (2, false),
@@ -463,6 +463,9 @@ mod tests {
         assert_eq!(mac_scaling(FitMode::Center).0, 2);
         assert_eq!(mac_scaling(FitMode::Tile), mac_scaling(FitMode::Center));
         assert_eq!(mac_scaling(FitMode::Span), mac_scaling(FitMode::Fill));
+        // Wally draws Blur itself at the screen's shape, so every desktop just fills with it.
+        assert_eq!(mac_scaling(FitMode::Blur), mac_scaling(FitMode::Fill));
+        assert_eq!(gnome_picture_option(FitMode::Blur), "zoom");
         assert!(MAC_SET_DESKTOP_JXA.contains("setDesktopImageURLForScreenOptionsError"));
     }
 
@@ -494,14 +497,7 @@ mod tests {
 
     #[test]
     fn fit_modes_map_for_every_desktop() {
-        for fit in [
-            FitMode::Fill,
-            FitMode::Fit,
-            FitMode::Stretch,
-            FitMode::Tile,
-            FitMode::Center,
-            FitMode::Span,
-        ] {
+        for fit in FitMode::ALL {
             assert!(!gnome_picture_option(fit).is_empty());
             assert!(!xfce_image_style(fit).is_empty());
             assert!(!sway_mode(fit).is_empty());
