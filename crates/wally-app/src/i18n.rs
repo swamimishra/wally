@@ -341,6 +341,7 @@ impl Localized for FitMode {
             Self::Tile => "fit.tile",
             Self::Center => "fit.center",
             Self::Span => "fit.span",
+            Self::Blur => "fit.blur",
         })
         .to_owned()
     }

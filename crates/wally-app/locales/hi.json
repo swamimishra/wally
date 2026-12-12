@@ -202,5 +202,6 @@
   "settings.version_check": "नए संस्करणों के बारे में बताएँ",
   "settings.version_check_hint": "दिन में एक बार GitHub से पूछता है; आपके बारे में कुछ नहीं भेजा जाता",
   "status.version_check_on": "नया संस्करण आने पर Wally आपको बताएगा",
-  "status.version_check_off": "Wally नए संस्करण नहीं जाँचेगा"
+  "status.version_check_off": "Wally नए संस्करण नहीं जाँचेगा",
+  "fit.blur": "धुंधली पृष्ठभूमि"
 }

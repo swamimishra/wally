@@ -124,7 +124,8 @@ fn create_desktop_wallpaper() -> Result<(ComApartmentGuard, IDesktopWallpaper), 
 
 const fn to_dw_position(fit_mode: FitMode) -> DESKTOP_WALLPAPER_POSITION {
     match fit_mode {
-        FitMode::Fill => DWPOS_FILL,
+        // Blur arrives as a picture Wally already drew at the screen's shape.
+        FitMode::Fill | FitMode::Blur => DWPOS_FILL,
         FitMode::Fit => DWPOS_FIT,
         FitMode::Stretch => DWPOS_STRETCH,
         FitMode::Tile => DWPOS_TILE,

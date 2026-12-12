@@ -1735,7 +1735,7 @@ impl WallyApp {
                         |choice| Message::FitModeSelected(choice.0)
                     )
                     .text_size(12)
-                    .width(Length::Fixed(104.0))
+                    .width(Length::Fixed(150.0))
                     .into(),
                 ),
                 setting_picker_card(
@@ -1748,7 +1748,7 @@ impl WallyApp {
                         Message::RetentionSelected
                     )
                     .text_size(12)
-                    .width(Length::Fixed(104.0))
+                    .width(Length::Fixed(150.0))
                     .into(),
                 ),
                 text(schedule_badge).size(11).color(p.muted),

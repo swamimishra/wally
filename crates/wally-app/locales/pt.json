@@ -202,5 +202,6 @@
   "settings.version_check": "Avisar sobre novas versões",
   "settings.version_check_hint": "Consulta o GitHub uma vez por dia; nada sobre você é enviado",
   "status.version_check_on": "O Wally vai avisar quando sair uma nova versão",
-  "status.version_check_off": "O Wally não vai procurar novas versões"
+  "status.version_check_off": "O Wally não vai procurar novas versões",
+  "fit.blur": "Fundo desfocado"
 }

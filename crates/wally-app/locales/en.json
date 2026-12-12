@@ -202,5 +202,6 @@
   "settings.version_check": "Tell me about new versions",
   "settings.version_check_hint": "Asks GitHub once a day; nothing about you is sent",
   "status.version_check_on": "Wally will tell you when a new version is out",
-  "status.version_check_off": "Wally won't check for new versions"
+  "status.version_check_off": "Wally won't check for new versions",
+  "fit.blur": "Blurred background"
 }

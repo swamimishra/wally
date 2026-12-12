@@ -624,7 +624,13 @@ fn run_photo_update(dry_run: bool, force: bool) -> Result<Option<String>, Update
             .find(|item| item.entry.id == preferred_id)
     {
         let full_abs = storage.resolve(&chosen.full_path);
-        backend.set_wallpaper(&full_abs, settings.fit_mode)?;
+        crate::compose::set_wallpaper(
+            &storage,
+            backend.as_ref(),
+            &full_abs,
+            &chosen.entry.id,
+            settings.fit_mode,
+        )?;
         let lock_note = apply_lock_screen_if_enabled(&settings, &full_abs);
         applied_msg = trf(
             "update.applied_full",
@@ -823,7 +829,13 @@ pub fn apply_cached_photo(
         })?;
     let abs = storage.resolve(&target.full_path);
     let backend = default_wallpaper_backend()?;
-    backend.set_wallpaper(&abs, settings.fit_mode)?;
+    crate::compose::set_wallpaper(
+        storage,
+        backend.as_ref(),
+        &abs,
+        &target.entry.id,
+        settings.fit_mode,
+    )?;
     let lock_note = apply_lock_screen_if_enabled(settings, &abs);
     manifest.active_id = Some(target.entry.id.clone());
     manifest.last_rotated_epoch_secs = Some(current_unix_secs());
