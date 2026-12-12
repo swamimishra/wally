@@ -14,11 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Desktop test workflow:** sets real wallpapers on GitHub's Mac machines and on an XFCE desktop, reads back what the system reports, and uploads screenshots.
 
 ### Fixed
-- **NASA pictures when NASA's API is down:** the API has been answering 503, so Wally now reads each day's page on the APOD website instead.
+- **NASA pictures when NASA's API is down:** the API has been answering 503 (NASA's gateway can't reach it) and the old APOD site now redirects to science.nasa.gov, so Wally falls back to the APOD feed there.
 - The lock screen setting names the desktops it works on.
 
 ### Changed
-- 20 more tests for the library (favourites, order, backoff, saved files), merging photos from several sources, and the NASA page reader.
+- 20 more tests for the library (favourites, order, backoff, saved files), merging photos from several sources, and the NASA feed reader.
 
 ## [0.5.0] - 2026-12-12
 

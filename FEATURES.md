@@ -88,7 +88,7 @@ flowchart LR
 | UHD or 1080p selection | ✅ | Picks `_UHD.jpg` when the largest monitor is above 1920x1080. |
 | Default Bing market | ✅ | Settings → **Default Bing market** picks which market's photo becomes the wallpaper; every market's photos still go in the library. |
 | Wikimedia Commons Picture of the Day | ✅ | No key. Keeps author, licence and file page (`wally-core/src/wikimedia.rs`). Closes [#7](https://github.com/swamimishra/wally/issues/7). |
-| NASA Astronomy Picture of the Day | ✅ | Shared `DEMO_KEY` by default, optional personal key in Settings. When NASA's API is down, Wally reads each day's page on the APOD website instead. Videos skipped; copyright or public-domain credit kept (`wally-core/src/apod.rs`). |
+| NASA Astronomy Picture of the Day | ✅ | Shared `DEMO_KEY` by default, optional personal key in Settings. When NASA's API is down, Wally reads the APOD feed on NASA's new site (science.nasa.gov) instead. Videos skipped; copyright or public-domain credit kept (`wally-core/src/apod.rs`). |
 | Wallpaper source and "fill library from every source" | ✅ | Pick the source for your wallpaper; by default the library collects from all three. |
 | Unsplash, Pexels | ❌ | Left out: they need a registered developer key and have attribution and hotlinking rules that don't fit a keyless app. |
 

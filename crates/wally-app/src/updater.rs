@@ -185,30 +185,15 @@ impl HttpSources {
         let start =
             iso_date_from_unix_secs(now_secs.saturating_sub(EXTRA_SOURCE_DAYS * SECS_PER_DAY));
         // NASA's API often takes well over 12 seconds to answer a multi-day request, and is
-        // sometimes down altogether (it answers 503). The APOD website stays up, so read each
-        // day's page from there when the API fails.
-        let from_api = self
-            .get_text_within(&apod::range_url(api_key, &start, &end), APOD_TIMEOUT)
-            .and_then(|body| apod::parse_range(&body));
-        match from_api {
-            Ok(entries) => Ok(entries),
-            Err(api_err) => {
-                let dates: Vec<String> = (1..=EXTRA_SOURCE_DAYS)
-                    .map(|back| {
-                        iso_date_from_unix_secs(now_secs.saturating_sub(back * SECS_PER_DAY))
-                    })
-                    .collect();
-                let days = run_parallel(dates, |date| {
-                    let url = apod::day_page_url(&date).ok_or_else(|| CoreError::Parse {
-                        source_name: "NASA APOD",
-                        reason: format!("bad date {date}"),
-                    })?;
-                    let html = self.get_text(&url)?;
-                    apod::parse_day_page(&html, &date).map(|entry| vec![entry])
-                });
-                merge_unique_pages(days).map_err(|_| api_err)
-            }
-        }
+        // sometimes down altogether (it answers 503). NASA's new APOD site has a feed of recent
+        // days that keeps working, so use that when the API fails.
+        self.get_text_within(&apod::range_url(api_key, &start, &end), APOD_TIMEOUT)
+            .and_then(|body| apod::parse_range(&body))
+            .or_else(|api_err| {
+                self.get_text_within(apod::FEED_URL, APOD_TIMEOUT)
+                    .and_then(|xml| apod::parse_feed(&xml))
+                    .map_err(|_| api_err)
+            })
     }
 }
 
