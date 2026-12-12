@@ -19,6 +19,7 @@ What Wally can do today, and what's still coming. Up to date with **v0.5.0** and
 | The same photo on your lock screen | ✅ Windows · 🟡 GNOME on Linux only |
 | No memory used while you work, or a small icon near the clock if you prefer | ✅ |
 | Light and dark look that follows your system | ✅ |
+| The app in English, Spanish, French, German, Portuguese, Hindi, Japanese or Simplified Chinese | ✅ (machine-made translations; corrections welcome) |
 | Full dates, like "Saturday, 12 December 2026" | ✅ |
 | Each photo's photographer and licence shown | ✅ |
 | Windows installer, no administrator password needed | ✅ |
@@ -64,6 +65,7 @@ flowchart LR
     UI --> U1[Home, Library, Settings, About ✅]
     UI --> U2[Light and dark theme sync ✅]
     UI --> U3[Feedback to GitHub Issues ✅]
+    UI --> U4[8 languages ✅]
 
     W --> SHIP[Distribution]
     SHIP --> D1[Inno Setup installer ✅]
@@ -116,7 +118,7 @@ flowchart LR
 | Favorites | ✅ | Favorited photos are protected from pruning and can be the only photos auto-rotate uses. |
 | My collections | ✅ | Import your own JPG/PNG files with the file picker, and remove them. |
 | Photos to keep | ✅ | 15, 30, 60, 90 or 200 online photos (default 90); oldest go first, and active, pinned and favorite photos are kept. |
-| Written-out dates | ✅ | "Saturday, 12 December 2026" everywhere in the app (`wally_core::long_date`). |
+| Written-out dates | ✅ | "Saturday, 12 December 2026" everywhere in the app, in the chosen language (`i18n::long_date`). |
 
 ## Desktop app
 
@@ -124,6 +126,7 @@ flowchart LR
 | :--- | :---: | :--- |
 | Side-panel UI | ✅ | Pure Rust `iced` with the `tiny-skia` renderer: Home, Library (Themes, Favorites, My collections), Settings, Feedback, About. |
 | Light / dark theme | ✅ | Follows the system setting, with a manual override. |
+| Languages | ✅ | English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese, from JSON files in `crates/wally-app/locales/` (`wally-app/src/i18n.rs`). Settings → **Language** defaults to the computer's language (via `sys-locale`), falling back to English. Translations other than English are machine-made. The tray menu switches language on the next start; the command line stays in English. |
 | Feedback | ✅ | Copies sanitized diagnostics or opens a pre-filled GitHub Issue. No telemetry. |
 
 ## Distribution and engineering

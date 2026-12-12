@@ -322,6 +322,8 @@ pub struct Settings {
     pub rotate_favorites_only: bool,
     /// Pick the next rotated photo at random instead of in library order.
     pub shuffle_rotation: bool,
+    /// Screen language code (`"system"`, `"en"`, `"es"`, `"zh-Hans"`, ...).
+    pub language: String,
 }
 
 impl Settings {
@@ -358,6 +360,7 @@ impl Default for Settings {
             nasa_api_key: String::new(),
             rotate_favorites_only: false,
             shuffle_rotation: false,
+            language: String::from("system"),
         }
     }
 }
@@ -480,6 +483,17 @@ pub fn long_date(iso: &str) -> String {
     format!("{weekday}, {day} {month_name} {year}")
 }
 
+/// Splits an ISO date into `(year, month, day, weekday)`, where weekday 0 is Monday.
+///
+/// Returns `None` for anything that isn't a valid `YYYY-MM-DD` date.
+#[must_use]
+pub fn date_parts(iso: &str) -> Option<(i64, i64, i64, usize)> {
+    let (year, month, day) = parse_iso_date(iso)?;
+    // 1970-01-01 was a Thursday (weekday 3 when Monday is 0).
+    let weekday = usize::try_from((days_from_civil(year, month, day) + 3).rem_euclid(7)).ok()?;
+    Some((year, month, day, weekday))
+}
+
 /// Converts a Unix timestamp in seconds to a UTC `YYYY-MM-DD` string without heavy dependencies.
 #[must_use]
 pub fn iso_date_from_unix_secs(secs: u64) -> String {
@@ -502,6 +516,13 @@ pub fn iso_date_from_unix_secs(secs: u64) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn date_parts_gives_monday_based_weekday() {
+        assert_eq!(date_parts("2026-12-12"), Some((2026, 12, 12, 5)));
+        assert_eq!(date_parts("2026-12-14"), Some((2026, 12, 14, 0)));
+        assert_eq!(date_parts("1970-01-01"), Some((1970, 1, 1, 3)));
+        assert_eq!(date_parts("not a date"), None);
+    }
     #[test]
     fn converts_unix_epoch_to_iso_dates() {
         assert_eq!(iso_date_from_unix_secs(0), "1970-01-01");

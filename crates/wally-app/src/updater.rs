@@ -23,7 +23,10 @@ use wally_platform::{
     try_acquire_instance_lock,
 };
 
-use crate::storage::{AppStorage, StorageError};
+use crate::{
+    i18n::{self, Localized, tr, trf},
+    storage::{AppStorage, StorageError},
+};
 
 const UPDATE_MUTEX_NAME: &str = "Local\\wally-update";
 /// Whole-request limit for small Bing JSON metadata calls.
@@ -410,7 +413,7 @@ fn wallpaper_candidates<'a>(entries: &'a [PhotoEntry], settings: &Settings) -> V
 /// Returns [`UpdateError`] if fetching, caching, or applying the wallpaper fails.
 pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateError> {
     let Some(_guard) = try_acquire_instance_lock(UPDATE_MUTEX_NAME)? else {
-        return Ok(Some(String::from("Update already in progress; skipping.")));
+        return Ok(Some(tr("update.in_progress").to_owned()));
     };
 
     let storage = AppStorage::open_default()?;
@@ -424,7 +427,7 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
         if rot_hours > 0 && manifest.should_rotate(now_secs, rot_hours) {
             return rotate_next_wallpaper(&storage, &mut manifest, &settings);
         }
-        return Ok(Some(format!("Skipped update ({reason}).")));
+        return Ok(Some(trf("update.skipped", &[&reason])));
     }
 
     let backend = default_wallpaper_backend()?;
@@ -511,7 +514,7 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
 
     manifest.record_attempt_success(now_secs, &today_iso);
 
-    let mut applied_msg = String::from("Updated library.");
+    let mut applied_msg = tr("update.updated").to_owned();
     if manifest.should_auto_apply()
         && let Some(chosen) = manifest
             .items
@@ -521,13 +524,14 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
         let full_abs = storage.resolve(&chosen.full_path);
         backend.set_wallpaper(&full_abs, settings.fit_mode)?;
         let lock_note = apply_lock_screen_if_enabled(&settings, &full_abs);
-        applied_msg = format!(
-            "Applied '{}' ({}, {}).{}",
-            chosen.entry.title,
-            long_date(&chosen.entry.date),
-            chosen.entry.source,
-            lock_note
-        );
+        applied_msg = trf(
+            "update.applied_full",
+            &[
+                &chosen.entry.title,
+                &i18n::long_date(&chosen.entry.date),
+                &chosen.entry.source.localized(),
+            ],
+        ) + &lock_note;
         manifest.active_id = Some(preferred_id);
         manifest.last_rotated_epoch_secs = Some(now_secs);
     }
@@ -540,22 +544,16 @@ pub fn run_update(dry_run: bool, force: bool) -> Result<Option<String>, UpdateEr
     storage.save_manifest(&manifest)?;
 
     if report.added > 0 {
-        applied_msg.push_str(&format!(" Added {} new photo(s).", report.added));
+        applied_msg.push_str(&trf("update.added", &[&report.added]));
     }
     if !report.failures.is_empty() {
-        applied_msg.push_str(&format!(
-            " {} photo(s) could not be downloaded and will be retried next time.",
-            report.failures.len()
-        ));
+        applied_msg.push_str(&trf("update.failed_downloads", &[&report.failures.len()]));
     }
     if report.deferred > 0 {
-        applied_msg.push_str(&format!(
-            " {} more will download on the next update.",
-            report.deferred
-        ));
+        applied_msg.push_str(&trf("update.deferred", &[&report.deferred]));
     }
     for (source, err) in &outcome.failures {
-        applied_msg.push_str(&format!(" {source} could not be reached ({err})."));
+        applied_msg.push_str(&trf("update.unreachable", &[&source.localized(), err]));
     }
     Ok(Some(applied_msg))
 }
@@ -732,7 +730,7 @@ pub fn apply_cached_photo(
         manifest.pinned_id = None;
     }
     storage.save_manifest(manifest)?;
-    Ok(format!("Applied '{}'.{}", target.entry.title, lock_note))
+    Ok(trf("update.applied", &[&target.entry.title]) + &lock_note)
 }
 
 /// Registers or removes the per-user automatic background update task.
@@ -746,18 +744,12 @@ pub fn sync_task_schedule(enabled: bool, rotation_hours: u32) -> Result<String, 
     default_task_scheduler().sync_schedule(enabled, &exe_path, rotation_hours)?;
     if enabled {
         if rotation_hours > 0 {
-            Ok(format!(
-                "Scheduled task active: rotates every {rotation_hours} hour(s) (0 MB idle)."
-            ))
+            Ok(trf("schedule.rotating", &[&rotation_hours]))
         } else {
-            Ok(String::from(
-                "Scheduled task '\\Wally\\WallyDailyUpdate' registered (logon + daily, zero UAC).",
-            ))
+            Ok(tr("schedule.daily").to_owned())
         }
     } else {
-        Ok(String::from(
-            "Scheduled task '\\Wally\\WallyDailyUpdate' removed.",
-        ))
+        Ok(tr("schedule.removed").to_owned())
     }
 }
 
@@ -772,8 +764,8 @@ fn apply_lock_screen_if_enabled(settings: &Settings, full_abs: &Path) -> String 
         return String::new();
     }
     match default_lock_screen_setter().set_lock_screen(full_abs) {
-        Ok(()) => String::from(" Lock screen updated."),
-        Err(err) => format!(" (Lock screen skipped: {err})"),
+        Ok(()) => tr("update.lock_updated").to_owned(),
+        Err(err) => trf("update.lock_skipped", &[&err]),
     }
 }
 

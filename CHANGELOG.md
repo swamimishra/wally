@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Wally in 8 languages:** English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese. A new **Language** setting follows your computer's language by default, and dates, the tray menu and update messages are translated too. The translations other than English were machine-made, so corrections from native speakers are welcome.
 - **Shuffle your favorites:** with auto-rotate on, turn on **Rotate favorites only** to use just your favorite photos and **Shuffle** to pick the next one at random. Both work in the scheduled background run too.
 
 ## [0.5.0] - 2026-12-12
