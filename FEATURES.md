@@ -1,0 +1,101 @@
+# Wally Feature Map
+
+What Wally does today, grouped by area. Status comes from the code and open issues as of **v0.3.2**.
+
+**Legend:** ✅ Working · 🟡 Partial · 🗓️ Planned
+
+```mermaid
+flowchart LR
+    W((Wally v0.3.2))
+
+    W --> SRC[Photo sources]
+    SRC --> S1[Bing global 15-day sync ✅]
+    SRC --> S2[Cross-market duplicate removal ✅]
+    SRC --> S3[Region selection 🟡]
+    SRC --> S4[Wikimedia Commons POTD 🗓️]
+
+    W --> APPLY[Wallpaper]
+    APPLY --> A1[All monitors, 5 fit modes ✅]
+    APPLY --> A2[Lock screen sync ✅]
+    APPLY --> A3[Auto-rotate 1h to 12h ✅]
+    APPLY --> A4[macOS and Linux 🗓️]
+
+    W --> BG[Background and system]
+    BG --> B1[Headless --update, 0 MB idle ✅]
+    BG --> B2[Zero-UAC Task Scheduler ✅]
+    BG --> B3[Opt-in tray mode ✅]
+    BG --> B4[Single instance and debounce ✅]
+
+    W --> LIB[Library and cache]
+    LIB --> L1[Offline-first thumbnails ✅]
+    LIB --> L2[Favorites ✅]
+    LIB --> L3[My collections import ✅]
+    LIB --> L4[Rolling retention 15 to 90 days ✅]
+
+    W --> UI[Desktop app]
+    UI --> U1[Home, Library, Settings, About ✅]
+    UI --> U2[Light and dark theme sync ✅]
+    UI --> U3[Feedback to GitHub Issues ✅]
+
+    W --> SHIP[Distribution]
+    SHIP --> D1[Inno Setup installer ✅]
+    SHIP --> D2[Portable exe and SHA256 sums ✅]
+    SHIP --> D3[CI size budget under 10 MB ✅]
+
+    classDef planned stroke-dasharray: 5 5;
+    class S4,A4 planned;
+```
+
+## Photo sources
+
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| Bing daily photo feed | ✅ | Probes 9 regional Bing hubs across Bing's 15-day archive (`wally-core/src/bing.rs`, `wally-app/src/updater.rs`). |
+| Duplicate removal across markets | ✅ | The same `OHR.<slug>` image is stored once (`Settings::deduplicate_photos`). |
+| UHD or 1080p selection | ✅ | Picks `_UHD.jpg` when the largest monitor is above 1920x1080. |
+| Region / market setting | 🟡 | Stored in `settings.json` and kept for CLI compatibility, but the global sync fetches all hubs regardless. |
+| Wikimedia Commons Picture of the Day | 🗓️ | Planned for v0.4 ([#7](https://github.com/swamimishra/wally/issues/7)). The source exists in settings but returns "scheduled for v0.4". |
+
+## Wallpaper
+
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| Set wallpaper on every monitor | ✅ | Windows `IDesktopWallpaper` (`wally-platform/src/windows.rs`). |
+| Fit modes | ✅ | Fill, Fit, Stretch, Tile, Center. |
+| Lock screen sync | ✅ | Optional, Windows WinRT `LockScreen` API (64-bit builds). |
+| Auto-rotate through cached photos | ✅ | Daily, or every 1, 3, 6 or 12 hours via Task Scheduler repetition; works offline. |
+| macOS and Linux backends | 🗓️ | Planned for v0.5 ([#8](https://github.com/swamimishra/wally/issues/8)). Today these platforms use stubs that return "unsupported". |
+
+## Background and system
+
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| Headless `--update` that exits | ✅ | 0 MB idle by default; `--dry-run` and `--force` flags. |
+| Zero-UAC scheduled task | ✅ | Per-user logon + daily trigger, `--install-task` / `--uninstall-task`. |
+| Opt-in system tray | ✅ | Open, Update Today's Photo, Next Cached Photo, Quit (`wally-app/src/tray.rs`). |
+| Single instance, debounce and retry backoff | ✅ | Named mutexes; a second launch focuses the running window. |
+
+## Library and cache
+
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| Offline-first startup | ✅ | Paints from `metadata.json` and pre-sized thumbnails; never waits on the network. |
+| Favorites | ✅ | Favorited photos are protected from pruning. |
+| My collections | ✅ | Import your own JPG/PNG files from Explorer, and remove them. |
+| Rolling retention | ✅ | 15, 30, 60 or 90 days (default 90); active, pinned and favorite photos are kept. |
+
+## Desktop app
+
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| Side-panel UI | ✅ | Pure Rust `iced` with the `tiny-skia` renderer: Home, Library (Themes, Favorites, My collections), Settings, Feedback, About. |
+| Light / dark theme | ✅ | Follows Windows live, with a manual override. |
+| Feedback | ✅ | Copies sanitized diagnostics or opens a pre-filled GitHub Issue. No telemetry. |
+
+## Distribution and engineering
+
+| Feature | Status | Notes |
+| :--- | :---: | :--- |
+| Windows installer | ✅ | Per-user Inno Setup wizard with shortcuts and clean uninstall (`installer/wally.iss`). |
+| Portable build and checksums | ✅ | Releases ship `wally.exe`, a zip and `SHA256SUMS.txt`. |
+| CI quality gates | ✅ | fmt, clippy, tests, `cargo-deny`, Dependabot, and a 10 MB size budget for the exe and installer. |
