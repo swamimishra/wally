@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **"Photos to keep" replaces "History retention (days)":** the setting always counted photos, not days. A 200-photo option is added; favorites and the current wallpaper are never removed.
 - Each update downloads at most as many photos as the library keeps, the likely wallpaper first, and stops downloading after 9 minutes so a scheduled run ends inside its 15-minute limit; the rest download on the next run.
 - `wally --update --dry-run` lists what each source returned and which photo would be set.
+- **Smaller downloads:** the release build now optimizes for size (`opt-level = "z"`) while the photo decoders (`image`, `zune-jpeg`, `png`, `fdeflate`) stay at full speed, and unused `clap` (colour, spelling suggestions) and `ureq` (JSON) features are dropped, removing 44 crates. Windows `wally.exe` is 9% smaller, the Windows installer 3%, the macOS binary 13% and the Linux binary 6%.
 
 ### Fixed
 - The Linux `.deb` now depends on `libxkbcommon-x11-0`; without it the window couldn't open on X11 (found while taking screenshots).
