@@ -934,7 +934,7 @@ impl WallyApp {
             column![
                 text(greeting).size(19).color(p.text),
                 text(format!(
-                    "Bing, Wikimedia Commons and NASA · Keeps up to {} photos",
+                    "Keeps up to {} photos on this computer",
                     self.settings.retention_days
                 ))
                 .size(11)
