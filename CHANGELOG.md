@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Settings look like Windows 11:** dropdowns are light (dark in the dark theme) with a thin border, rounded corners and a small arrow, and their lists use a quiet grey highlight instead of bright blue. Switches that are off now show clearly, text boxes and the scrollbar match, and an open dropdown closes when you scroll so it no longer floats over the Settings title. The extra gap under some settings is gone.
+
 ## [0.5.2] - 2026-12-12
 
 About this photo: the story behind each wallpaper.

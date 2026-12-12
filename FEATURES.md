@@ -130,6 +130,7 @@ flowchart LR
 | :--- | :---: | :--- |
 | Side-panel UI | ✅ | Pure Rust `iced` with the `tiny-skia` renderer: Home, Library (Themes, Favorites, My collections), Settings, Feedback, About. |
 | Light / dark theme | ✅ | Follows the system setting, with a manual override. |
+| Windows 11 style controls | ✅ | Settings dropdowns, switches, text boxes and the scrollbar follow Windows 11's look in both themes: light controls with a thin border, accent colour only for what is on or selected. An open dropdown closes when the panel scrolls (`wally-app/src/ui.rs`, `fluent_picker`). |
 | Languages | ✅ | English, Spanish, French, German, Portuguese, Hindi, Japanese and Simplified Chinese, from JSON files in `crates/wally-app/locales/` (`wally-app/src/i18n.rs`). Settings → **Language** defaults to the computer's language (via `sys-locale`), falling back to English. Translations other than English are machine-made. The tray menu switches language on the next start; the command line stays in English. |
 | About this photo | ✅ | Home shows the photo's description (Bing caption, Wikimedia `ImageDescription`, NASA explanation) cut to about three lines, with a **Learn more** link to the photo's own page; the Library shows the link for the selected photo. Only `http`/`https` links open. Stored as `PhotoEntry::description`; older saved photos get it on the next update (`wally-core/src/model.rs`, `wally-app/src/ui.rs`). |
 | Feedback | ✅ | Copies sanitized diagnostics or opens a pre-filled GitHub Issue. No telemetry. |
